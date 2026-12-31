@@ -27,11 +27,12 @@ import io.reactivex.disposables.Disposable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 public class SponsorBlockController extends BasePlayerController {
     private static final String TAG = SponsorBlockController.class.getSimpleName();
-    private static final long POLL_INTERVAL_MS = 1_000;
+    private static final long MIN_WAIT_MS = 200;
+    private static final long MAX_WAIT_MS = 60_000;
+    private static final long ACTIVE_POLL_MS = 1_000;
     private static final int CONTENT_BLOCK_ID = 144;
     private MediaItemService mMediaItemService;
     private List<SponsorSegment> mOriginalSegments;
@@ -41,6 +42,7 @@ public class SponsorBlockController extends BasePlayerController {
     private Disposable mSegmentsAction;
     private Observable<List<SponsorSegment>> mCachedSegmentsAction;
     private String mVideoId;
+    private final Runnable mSegmentCheck = this::checkSegmentsAndReschedule;
 
     public static class SegmentAction {
         public String segmentCategory;
@@ -123,6 +125,31 @@ public class SponsorBlockController extends BasePlayerController {
     }
 
     @Override
+    public void onPlay() {
+        scheduleNextSegmentCheck();
+    }
+
+    @Override
+    public void onPause() {
+        Utils.removeCallbacks(mSegmentCheck);
+    }
+
+    @Override
+    public void onSeekEnd() {
+        scheduleNextSegmentCheck();
+    }
+
+    @Override
+    public void onSpeedChanged(float speed) {
+        scheduleNextSegmentCheck();
+    }
+
+    @Override
+    public void onPlayEnd() {
+        Utils.removeCallbacks(mSegmentCheck);
+    }
+
+    @Override
     public void onEngineReleased() {
         disposeActions();
     }
@@ -182,17 +209,16 @@ public class SponsorBlockController extends BasePlayerController {
         }
 
         mSegmentsAction = mCachedSegmentsAction
-                .flatMap(this::startSponsorWatcher)
                 .subscribe(
-                        this::skipSegment,
+                        this::startSponsorWatcher,
                         error -> Log.d(TAG, "It's ok. Nothing to block in this video. Error msg: %s", error.getMessage())
                 );
     }
 
-    private Observable<Long> startSponsorWatcher(List<SponsorSegment> segments) {
+    private void startSponsorWatcher(List<SponsorSegment> segments) {
         if (getPlayer() == null || segments == null || segments.isEmpty()) {
             mActiveSegments = mOriginalSegments = null;
-            return Observable.empty();
+            return;
         }
 
         mOriginalSegments = segments;
@@ -203,16 +229,13 @@ public class SponsorBlockController extends BasePlayerController {
             getPlayer().setSeekBarSegments(toSeekBarSegments(segments));
         }
         if (getSponsorBlockData().isActionsEnabled()) {
-            // Warn. Try to not access player object here.
-            // Or you'll get "Player is accessed on the wrong thread" error.
-            return RxHelper.interval(POLL_INTERVAL_MS, TimeUnit.MILLISECONDS);
-        } else {
-            return Observable.empty();
+            checkSegmentsAndReschedule();
         }
     }
 
     private void disposeActions() {
         RxHelper.disposeActions(mSegmentsAction);
+        Utils.removeCallbacks(mSegmentCheck);
 
         // Note, removes all segments at once
         //getPlayer().setSeekBarSegments(null); // reset colors
@@ -221,8 +244,15 @@ public class SponsorBlockController extends BasePlayerController {
         mLastSkipPosMs = 0;
     }
 
-    private void skipSegment(long interval) {
-        if (mActiveSegments == null || mActiveSegments.isEmpty() || getVideo() == null || !Helpers.equals(mVideoId, getVideo().videoId)) {
+    /**
+     * Phase-locked one-shot scheduler: evaluates active segments and schedules a single wakeup
+     * directly for the earliest upcoming segment boundary instead of polling every 1,000ms forever.
+     * Fires 0 times while paused or after all segments have passed.
+     */
+    private void checkSegmentsAndReschedule() {
+        Utils.removeCallbacks(mSegmentCheck);
+
+        if (getPlayer() == null || mActiveSegments == null || mActiveSegments.isEmpty() || getVideo() == null || !Helpers.equals(mVideoId, getVideo().videoId)) {
             disposeActions();
             return;
         }
@@ -242,6 +272,53 @@ public class SponsorBlockController extends BasePlayerController {
         if (foundSegments != null && getSponsorBlockData().isDontSkipSegmentAgainEnabled()) {
             mActiveSegments.removeAll(foundSegments);
         }
+
+        scheduleNextSegmentCheck();
+    }
+
+    private void scheduleNextSegmentCheck() {
+        Utils.removeCallbacks(mSegmentCheck);
+
+        if (getPlayer() == null || !getPlayer().isPlaying() || !getSponsorBlockData().isActionsEnabled()
+                || mActiveSegments == null || mActiveSegments.isEmpty()
+                || getVideo() == null || !Helpers.equals(mVideoId, getVideo().videoId)) {
+            return;
+        }
+
+        long positionMs = getPlayer().getPositionMs();
+        long nextDelayMediaMs = Long.MAX_VALUE;
+        boolean insideSegment = false;
+
+        for (int i = 0, n = mActiveSegments.size(); i < n; i++) {
+            SponsorSegment seg = mActiveSegments.get(i);
+            long startMs = seg.getStartMs();
+            long endMs = seg.getEndMs();
+            if (positionMs >= startMs && positionMs <= endMs) {
+                insideSegment = true;
+                break;
+            }
+            if (startMs > positionMs) {
+                long delta = startMs - positionMs;
+                if (delta < nextDelayMediaMs) {
+                    nextDelayMediaMs = delta;
+                }
+            }
+        }
+
+        if (!insideSegment && nextDelayMediaMs == Long.MAX_VALUE) {
+            return; // All remaining segments are behind current playback position
+        }
+
+        long wallDelayMs;
+        if (insideSegment) {
+            wallDelayMs = ACTIVE_POLL_MS;
+        } else {
+            float speed = Math.max(0.25f, getPlayer().getSpeed());
+            long scaledMs = (long) (nextDelayMediaMs / speed);
+            wallDelayMs = Math.max(MIN_WAIT_MS, Math.min(scaledMs, MAX_WAIT_MS));
+        }
+
+        Utils.postDelayed(mSegmentCheck, wallDelayMs);
     }
 
     private boolean isPositionInsideSegment(long positionMs, SponsorSegment segment, boolean fullMatch) {

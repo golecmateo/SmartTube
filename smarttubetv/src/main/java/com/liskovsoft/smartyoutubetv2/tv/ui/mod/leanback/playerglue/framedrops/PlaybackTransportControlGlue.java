@@ -304,10 +304,8 @@ public class PlaybackTransportControlGlue<T extends PlayerAdapter>
 
         if (!isPlaying) {
             onUpdateProgress();
-            mPlayerAdapter.setProgressUpdatingEnabled(mPlaybackSeekUiClient.mIsSeek);
-        } else {
-            mPlayerAdapter.setProgressUpdatingEnabled(true);
         }
+        syncProgressUpdating();
 
         if (mFadeWhenPlaying && getHost() != null) {
             getHost().setControlsOverlayAutoHideEnabled(isPlaying);
@@ -348,7 +346,7 @@ public class PlaybackTransportControlGlue<T extends PlayerAdapter>
         public void onSeekStarted() {
             mIsSeek = true;
             mPausedBeforeSeek = !isPlaying();
-            mPlayerAdapter.setProgressUpdatingEnabled(true);
+            syncProgressUpdating();
             // if we seek thumbnails, we don't need save original position because current
             // position is not changed during seeking.
             // otherwise we will call seekTo() and may need to restore the original position.
@@ -390,7 +388,7 @@ public class PlaybackTransportControlGlue<T extends PlayerAdapter>
             if (!mPausedBeforeSeek) {
                 play();
             } else {
-                mPlayerAdapter.setProgressUpdatingEnabled(false);
+                syncProgressUpdating();
                 // we neeed update UI since PlaybackControlRow still saves previous position.
                 onUpdateProgress();
             }

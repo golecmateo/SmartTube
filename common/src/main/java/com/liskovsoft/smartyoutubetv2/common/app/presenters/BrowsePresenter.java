@@ -853,6 +853,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         continuation = getContentService().continueGroupObserve(mediaGroup);
 
+        int sizeBefore = Math.max(group.getSize(), 0);
+
         Disposable continueAction = continuation
                 .subscribe(
                         continueGroup -> {
@@ -862,7 +864,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                             getView().updateSection(videoGroup);
                             mBrowseProcessor.process(videoGroup);
 
-                            continueGroupIfNeeded(videoGroup, showLoading);
+                            // #6630: Strict progress invariant - only auto-continue when this page
+                            // actually added at least one new visible item.
+                            if (videoGroup.getSize() > sizeBefore) {
+                                continueGroupIfNeeded(videoGroup, showLoading);
+                            }
                         },
                         error -> {
                             Log.e(TAG, "continueGroup error: %s", error.getMessage());
@@ -924,6 +930,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         Utils.removeCallbacks(mRefreshSection);
         mLastUpdateTimeMs = -1;
         mBrowseProcessor.dispose();
+        MediaServiceManager.instance().resetContinuationGuard();
     }
 
     private void updateChannelUploadsMultiGrid(Video item) {

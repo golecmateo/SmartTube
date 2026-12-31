@@ -263,7 +263,7 @@ public abstract class PlaybackBaseControlGlue<T extends PlayerAdapter> extends P
 
     @Override
     protected void onHostStart() {
-        mPlayerAdapter.setProgressUpdatingEnabled(true);
+        syncProgressUpdating();
     }
 
     @Override
@@ -436,11 +436,27 @@ public abstract class PlaybackBaseControlGlue<T extends PlayerAdapter> extends P
 
     // MOD: fix frame drops: don't update progress too often
 
+    public boolean isSeeking() {
+        return false;
+    }
+
+    /**
+     * Phase-locked HUD scheduling: only run the 100ms LeanbackPlayerAdapter progress loop when the
+     * overlay is actually visible (and either playing or actively seeking). Eliminates 10 main-thread
+     * wakeups/sec (36,000/hour) during fullscreen playback with hidden controls.
+     */
+    protected void syncProgressUpdating() {
+        if (mPlayerAdapter != null) {
+            mPlayerAdapter.setProgressUpdatingEnabled(mIsControlsVisible && (isPlaying() || isSeeking()));
+        }
+    }
+
     protected void onUpdateControlsVisibility() {
         if (mIsControlsVisible) {
             updateProgress();
             updateBufferedProgress();
         }
+        syncProgressUpdating();
     }
 
     public void setControlsVisibility(boolean show) {

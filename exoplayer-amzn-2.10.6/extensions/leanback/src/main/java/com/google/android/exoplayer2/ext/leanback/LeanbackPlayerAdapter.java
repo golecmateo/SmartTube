@@ -124,6 +124,8 @@ public final class LeanbackPlayerAdapter extends PlayerAdapter implements Runnab
 
   @Override
   public void onDetachedFromHost() {
+    // #5619: Cancel pending progress Handler messages so detached PlaybackActivity is never retained.
+    handler.removeCallbacksAndMessages(null);
     player.removeListener(componentListener);
     Player.VideoComponent videoComponent = player.getVideoComponent();
     if (videoComponent != null) {
@@ -221,6 +223,9 @@ public final class LeanbackPlayerAdapter extends PlayerAdapter implements Runnab
 
   /* package */ void setVideoSurface(@Nullable Surface surface) {
     hasSurface = surface != null;
+    if (!hasSurface) {
+      handler.removeCallbacks(this);
+    }
     Player.VideoComponent videoComponent = player.getVideoComponent();
     if (videoComponent != null) {
       videoComponent.setVideoSurface(surface);

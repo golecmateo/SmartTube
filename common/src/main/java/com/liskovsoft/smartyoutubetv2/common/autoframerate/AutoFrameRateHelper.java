@@ -118,11 +118,16 @@ public class AutoFrameRateHelper {
         }
 
         int width = format.getWidth();
+        int height = format.getHeight();
+        // #6567: Aspect-independent dominant 16:9 display width so both letterboxed (1920x800)
+        // and pillarboxed (1440x1080) 24fps videos match the right display refresh mode.
+        int dominantWidth = height > 0 ? Math.max(width, (height * 16) / 9) : width;
         float frameRate = correctFrameRate(format.getFrameRate());
 
-        Log.d(TAG, String.format("Applying mode change... Video fps: %s, width: %s, height: %s", frameRate, width, format.getHeight()));
+        Log.d(TAG, "Applying mode change... Video fps: %s, width: %s, height: %s, dominantWidth: %s",
+                frameRate, width, height, dominantWidth);
 
-        syncMode(activity, width, frameRate, force);
+        syncMode(activity, dominantWidth, frameRate, force);
     }
 
     //private void syncMode(int width, float frameRate) {

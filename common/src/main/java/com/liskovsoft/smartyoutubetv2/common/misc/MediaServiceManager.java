@@ -32,6 +32,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.utils.LoadingManager;
+import com.liskovsoft.smartyoutubetv2.common.utils.RingLongSet;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 
@@ -65,7 +66,10 @@ public class MediaServiceManager implements OnAccountChange {
     private static final int MIN_ROW_GROUP_SIZE = 5;
     private static final int MIN_SCALED_GRID_GROUP_SIZE = 35;
     private static final int MIN_SCALED_ROW_GROUP_SIZE = 10;
+    private static final int MAX_AUTO_CONTINUATIONS_PER_GROUP = 4;
     private final Map<Integer, Pair<Integer, Long>> mContinuations = new HashMap<>();
+    private final Map<Integer, Integer> mAutoContinuationCounts = new HashMap<>();
+    private final RingLongSet mSeenContinuationTokens = new RingLongSet(128);
     private final List<AccountChangeListener> mAccountListeners = new CopyOnWriteArrayList<>();
 
     public interface OnMetadata {
@@ -363,6 +367,12 @@ public class MediaServiceManager implements OnAccountChange {
         return shouldContinueTheGroup(context, group,false);
     }
 
+    public void resetContinuationGuard() {
+        mSeenContinuationTokens.clear();
+        mAutoContinuationCounts.clear();
+        mContinuations.clear();
+    }
+
     /**
      * Most tiny ui has 8 cards in a row or 24 in grid.
      */
@@ -371,10 +381,30 @@ public class MediaServiceManager implements OnAccountChange {
             return false;
         }
 
-        Pair<Integer, Long> sizeTimestamp = mContinuations.get(group.getId());
+        // #6630: Stop immediately if there is no next-page token or if we already saw this exact
+        // (groupId, nextPageKey) continuation token (cycle detection in zero-alloc RingLongSet).
+        String nextPageKey = group.getNextPageKey();
+        if (nextPageKey == null || nextPageKey.isEmpty()) {
+            return false;
+        }
+
+        int groupId = group.getId();
+        long tokenHash = RingLongSet.hash64(groupId, nextPageKey);
+        if (!mSeenContinuationTokens.addIfAbsent(tokenHash)) {
+            Log.w(TAG, "shouldContinueTheGroup: repeated continuation token detected for group %s, stopping.", group.getTitle());
+            return false;
+        }
+
+        Integer prevAttempts = mAutoContinuationCounts.get(groupId);
+        int attempts = prevAttempts != null ? prevAttempts : 0;
+        if (attempts >= MAX_AUTO_CONTINUATIONS_PER_GROUP) {
+            return false;
+        }
+
+        Pair<Integer, Long> sizeTimestamp = mContinuations.get(groupId);
 
         long currentTimeMillis = System.currentTimeMillis();
-        if (sizeTimestamp != null && currentTimeMillis - sizeTimestamp.second > 3_000) { // seems that section is refreshed
+        if (sizeTimestamp != null && currentTimeMillis - sizeTimestamp.second > 15_000) { // seems that section is refreshed
             sizeTimestamp = null;
         }
 
@@ -389,7 +419,8 @@ public class MediaServiceManager implements OnAccountChange {
         int minSize = isGrid ? MIN_GRID_GROUP_SIZE : MIN_ROW_GROUP_SIZE;
         boolean groupTooSmall = isScaledUIEnabled ? totalSize < minScaledSize : totalSize < minSize;
 
-        mContinuations.put(group.getId(), new Pair<>(groupTooSmall ? totalSize : 0, currentTimeMillis));
+        mContinuations.put(groupId, new Pair<>(groupTooSmall ? totalSize : 0, currentTimeMillis));
+        mAutoContinuationCounts.put(groupId, groupTooSmall ? attempts + 1 : 0);
 
         return groupTooSmall;
     }

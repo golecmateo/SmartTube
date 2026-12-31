@@ -220,7 +220,8 @@ public class StoryboardManager {
             return;
         }
 
-        for (int i = 1; i <= MAX_PRELOADED_IMAGES; i++) {
+        int maxPreload = Utils.isEnoughRam() ? MAX_PRELOADED_IMAGES : 1;
+        for (int i = 1; i <= maxPreload; i++) {
             int imgNum = mSeekDirection == DIRECTION_RIGHT ? mCurrentImgNum + i : mCurrentImgNum - i; // get next image
             preloadImage(imgNum);
         }

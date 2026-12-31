@@ -1,9 +1,13 @@
 package com.liskovsoft.smartyoutubetv2.common.misc;
 
+import com.liskovsoft.sharedutils.misc.WeakHashSet;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
-import com.liskovsoft.sharedutils.misc.WeakHashSet;
 
+/**
+ * Event-horizon tickle scheduler: immediately cancels periodic wakeups when no listeners are
+ * registered (t_next = infinity) and pauses non-essential wakeups when disabled (#4862).
+ */
 public class TickleManager {
     private static final String TAG = TickleManager.class.getSimpleName();
     private static TickleManager sInstance;
@@ -39,6 +43,10 @@ public class TickleManager {
 
     public void removeListener(TickleListener listener) {
         mListeners.remove(listener);
+        if (mListeners.isEmpty()) {
+            // Zero listeners -> cancel pending wakeup completely (0 idle CPU/wakeups).
+            Utils.removeCallbacks(mUpdateHandler);
+        }
     }
 
     public void setEnabled(boolean enabled) {
@@ -52,7 +60,7 @@ public class TickleManager {
 
     public void clear() {
         mListeners.clear();
-        updateTickle();
+        Utils.removeCallbacks(mUpdateHandler);
     }
 
     public void runTask(Runnable task, long delayMs) {
@@ -65,6 +73,11 @@ public class TickleManager {
 
         if (isEnabled() && !mListeners.isEmpty()) {
             mListeners.forEach(TickleListener::onTickle);
+
+            // Re-check after callbacks in case the last weak listener was GC'd or removed itself.
+            if (mListeners.isEmpty()) {
+                return;
+            }
 
             // Align tickle by clock minutes
             long timeMillis = System.currentTimeMillis();

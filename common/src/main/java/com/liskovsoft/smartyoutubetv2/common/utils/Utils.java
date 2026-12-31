@@ -1152,8 +1152,9 @@ public class Utils {
     }
 
     public static int getFasterDataSource() {
-        return skipCronet() ? PlayerTweaksData.PLAYER_DATA_SOURCE_DEFAULT : preferOkHttp()
-                ? PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP : PlayerTweaksData.PLAYER_DATA_SOURCE_CRONET;
+        // Default to OkHttp (shares existing TLS pool, avoids loading Cronet native .so + GMS CronetDynamite APK).
+        // Users can still opt into Cronet explicitly in Player -> Network Engine settings.
+        return skipCronet() ? PlayerTweaksData.PLAYER_DATA_SOURCE_DEFAULT : PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP;
     }
 
     public static boolean skipCronet() {
