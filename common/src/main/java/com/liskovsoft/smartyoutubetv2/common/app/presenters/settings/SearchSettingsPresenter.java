@@ -33,11 +33,9 @@ public class SearchSettingsPresenter extends BasePresenter<Void> {
         appendSpeechRecognizerCategory(settingsPresenter);
         appendMiscCategory(settingsPresenter);
 
-        settingsPresenter.showDialog(getContext().getString(R.string.dialog_search), () -> {
-            if (mSearchData.isSearchHistoryDisabled()) {
-                MediaServiceManager.instance().clearSearchHistory();
-            }
-        });
+        // #6641: Do not silently wipe existing YouTube search history when closing settings.
+        // Toggling "Disable search history" stops saving future searches without deleting past history.
+        settingsPresenter.showDialog(getContext().getString(R.string.dialog_search));
     }
 
     private void appendSpeechRecognizerCategory(AppDialogPresenter settingsPresenter) {

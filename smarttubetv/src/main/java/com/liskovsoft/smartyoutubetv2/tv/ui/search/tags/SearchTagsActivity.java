@@ -27,6 +27,18 @@ public class SearchTagsActivity extends LeanbackActivity {
     }
 
     @Override
+    public void onBackPressed() {
+        // #5778: When focused inside search results, Back refocuses the search bar first instead of exiting to Home.
+        if (mFragment != null && mFragment.hasResults() && mFragment.getRowsSupportFragment() != null
+                && mFragment.getRowsSupportFragment().getView() != null
+                && mFragment.getRowsSupportFragment().getView().hasFocus()) {
+            mFragment.focusOnSearchField();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
     public void finishReally() {
         super.finishReally();
 

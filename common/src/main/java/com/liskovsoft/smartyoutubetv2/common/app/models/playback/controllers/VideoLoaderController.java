@@ -201,6 +201,12 @@ public class VideoLoaderController extends BasePlayerController {
     }
 
     /**
+     * Skip merging extended HLS playlists for videos longer than 2 hours: each playlist lists every
+     * segment (~0.86 MB/hour -> 4.5-22 MB), bloating RAM and delaying playback start by 15-50s.
+     */
+    private static final long HLS_MERGE_MAX_DURATION_MS = 2L * 60 * 60 * 1_000L;
+
+    /**
      * Force load and play!
      */
     private void loadVideo(Video item) {
@@ -208,6 +214,10 @@ public class VideoLoaderController extends BasePlayerController {
             mPlaylist.setCurrent(item);
             getPlayer().setVideo(item);
             getPlayer().resetPlayerState();
+            // #6628: Show video thumbnail while pre-loading instead of a blank black screen.
+            if (!isEmbedPlayer() && item.getBackgroundUrl() != null) {
+                getPlayer().showBackground(item.getBackgroundUrl());
+            }
             loadFormatInfo(item);
         }
     }
@@ -300,7 +310,10 @@ public class VideoLoaderController extends BasePlayerController {
         } else if (acceptAdaptiveFormats(formatInfo) && formatInfo.containsDashFormats()) {
             Log.d(TAG, "Loading regular video in dash format...");
 
-            if (getPlayerTweaksData().isHighBitrateFormatsEnabled() && formatInfo.hasExtendedHlsFormats()) {
+            long mediaDurationMs = formatInfo.getMediaDurationMs();
+            if (getPlayerTweaksData().isHighBitrateFormatsEnabled()
+                    && formatInfo.hasExtendedHlsFormats()
+                    && (mediaDurationMs <= 0 || mediaDurationMs <= HLS_MERGE_MAX_DURATION_MS)) {
                 player.openMerged(formatInfo, formatInfo.getHlsManifestUrl());
             } else {
                 player.openDash(formatInfo);

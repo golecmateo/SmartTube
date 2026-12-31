@@ -72,17 +72,33 @@ public class AccountsData implements AccountChangeListener {
     }
 
     public void setAccountPassword(String password) {
-        mPasswords.put(getAccountName(), new PasswordItem(getAccountName(), password));
+        String key = getAccountKey();
+        if (key == null) {
+            return;
+        }
+        if (password == null) {
+            mPasswords.remove(key);
+        } else {
+            mPasswords.put(key, new PasswordItem(key, password));
+        }
 
         persistState();
     }
 
     public String getAccountPassword() {
-        if (getAccountName() == null) {
+        String key = getAccountKey();
+        if (key == null) {
             return null;
         }
 
-        PasswordItem passwordItem = mPasswords.get(getAccountName());
+        PasswordItem passwordItem = mPasswords.get(key);
+        if (passwordItem == null) {
+            // Backward compatibility with legacy entries keyed by display name
+            String legacyName = getAccountName();
+            if (legacyName != null && !legacyName.equals(key)) {
+                passwordItem = mPasswords.get(legacyName);
+            }
+        }
 
         return passwordItem != null ? passwordItem.password : null;
     }
@@ -117,6 +133,15 @@ public class AccountsData implements AccountChangeListener {
         mAppPrefs.setData(ACCOUNTS_DATA, Helpers.mergeData(
                 mIsSelectAccountOnBootEnabled, null, null, Helpers.mergeArray(mPasswords.values().toArray())
         ));
+    }
+
+    private String getAccountKey() {
+        Account account = MediaServiceManager.instance().getSelectedAccount();
+        if (account == null) {
+            return null;
+        }
+        int id = account.getId();
+        return id != 0 ? ("id:" + id) : account.getName();
     }
 
     private String getAccountName() {

@@ -152,16 +152,17 @@ public class PlayerUIController extends BasePlayerController {
             return;
         }
 
+        // #6689: Check whether the video actually has subtitles before opening the subtitle dialog.
+        if (getPlayer().getSubtitleFormats() == null || getPlayer().getSubtitleFormats().size() <= 1) {
+            MessageHelpers.showMessage(getContext(), R.string.subtitles_disabled);
+            return;
+        }
+
         boolean enabled = buttonState == PlayerUI.BUTTON_ON;
 
         // First run
         if (FormatItem.SUBTITLE_NONE.equals(getPlayerData().getLastSubtitleFormat())) {
             onSubtitleLongClicked();
-            return;
-        }
-
-        // Only default in the list
-        if (getPlayer().getSubtitleFormats() == null || getPlayer().getSubtitleFormats().size() == 1) {
             return;
         }
 
