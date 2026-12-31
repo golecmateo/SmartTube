@@ -1,6 +1,9 @@
 package com.google.android.exoplayer2.source.sabr.parser;
 
 import android.util.Base64;
+import android.util.LongSparseArray;
+import android.util.SparseArray;
+import android.util.SparseBooleanArray;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -47,11 +50,10 @@ import com.liskovsoft.sharedutils.mylogger.Log;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 public class SabrProcessor {
     private static final String TAG = SabrProcessor.class.getSimpleName();
@@ -69,15 +71,15 @@ public class SabrProcessor {
     private final boolean postLive;
     private final String videoId;
     private final long durationMs;
-    private final Map<Long, Segment> partialSegments;
+    private final LongSparseArray<Segment> partialSegments;
     private final Map<FormatId, SelectedFormat> selectedFormats;
     private Status streamProtectionStatus;
     private boolean isLive;
     private volatile LiveMetadata liveMetadata; // read on the playback thread too (see getLiveHeadSequenceNumber)
     private long totalDurationMs;
     private NextRequestPolicy nextRequestPolicy;
-    private final Map<Integer, SabrContextUpdate> sabrContextUpdates;
-    private final Set<Integer> sabrContextsToSend;
+    private final SparseArray<SabrContextUpdate> sabrContextUpdates;
+    private final SparseBooleanArray sabrContextsToSend;
     private final Map<Integer, MediaHeader> initializedFormats;
     /**
      * Of a live stream, the newest media segment's header of each format as soon as it's read, its media still to come, with its
@@ -129,10 +131,10 @@ public class SabrProcessor {
         // IMPORTANT: initialized formats is assumed to contain only ACTIVE formats
         selectedFormats = new HashMap<>();
 
-        partialSegments = new HashMap<>();
+        partialSegments = new LongSparseArray<>();
         totalDurationMs = NO_VALUE;
-        sabrContextsToSend = new HashSet<>();
-        sabrContextUpdates = new HashMap<>();
+        sabrContextsToSend = new SparseBooleanArray();
+        sabrContextUpdates = new SparseArray<>();
         initializedFormats = new HashMap<>();
         emptySelector = new FormatSelector("ignore", true);
         initializeFormatSelector();
@@ -310,7 +312,6 @@ public class SabrProcessor {
         ProcessMediaResult result = new ProcessMediaResult();
 
         if (!segment.discard) {
-            Log.d(TAG, "processMedia: part created. contentLength: %s", contentLength);
             result.sabrPart = new MediaSegmentDataSabrPart(
                     segment.initializedFormat.formatSelector,
                     segment.formatId,
@@ -323,7 +324,6 @@ public class SabrProcessor {
                     segmentStartBytes
             );
         } else {
-            Log.d(TAG, "processMedia: part discarded. contentLength: %s, itag: %s", contentLength, segment.formatId.getItag());
             data.skipFully(contentLength);
         }
 
@@ -331,11 +331,13 @@ public class SabrProcessor {
     }
 
     public ProcessMediaEndResult processMediaEnd(long headerId) {
-        Segment segment = partialSegments.remove(headerId);
+        int index = partialSegments.indexOfKey(headerId);
+        Segment segment = index >= 0 ? partialSegments.valueAt(index) : null;
         if (segment == null) {
             Log.e(TAG, "Header ID %s not found", headerId);
             throw new SabrStreamError(String.format("Header ID %s not found in partial segments", headerId));
         }
+        partialSegments.removeAt(index);
 
         if (!segment.mediaHeader.getIsInitSeg()) {
             MediaHeader mediaHeader = segment.mediaHeader;
@@ -658,8 +660,9 @@ public class SabrProcessor {
             return;
         }
 
+        int contextType = sabrCtxUpdate.getType();
         if (sabrCtxUpdate.getWritePolicy() == SabrContextUpdate.SabrContextWritePolicy.SABR_CONTEXT_WRITE_POLICY_KEEP_EXISTING
-                && sabrContextUpdates.containsKey(sabrCtxUpdate.getType())) {
+                && sabrContextUpdates.indexOfKey(contextType) >= 0) {
             Log.d(TAG, "Received a SABR Context Update with write_policy=KEEP_EXISTING" +
                     " matching an existing SABR Context Update. Ignoring update");
             return;
@@ -668,32 +671,32 @@ public class SabrProcessor {
         Log.w(TAG, "Received a SABR Context Update. YouTube is likely trying to force ads on the client. " +
                 "This may cause issues with playback.");
 
-        sabrContextUpdates.put(sabrCtxUpdate.getType(), sabrCtxUpdate);
+        sabrContextUpdates.put(contextType, sabrCtxUpdate);
         if (sabrCtxUpdate.hasSendByDefault()) {
-            sabrContextsToSend.add(sabrCtxUpdate.getType());
+            sabrContextsToSend.put(contextType, true);
         }
         Log.d(TAG, "Registered SabrContextUpdate %s", sabrCtxUpdate);
     }
 
     public void processSabrContextSendingPolicy(SabrContextSendingPolicy sabrCtxSendingPolicy) {
         for (int startType : sabrCtxSendingPolicy.getStartPolicyList()) {
-            if (!sabrContextsToSend.contains(startType)) {
+            if (!sabrContextsToSend.get(startType)) {
                 Log.d(TAG, "Server requested to enable SABR Context Update for type %s", startType);
-                sabrContextsToSend.add(startType);
+                sabrContextsToSend.put(startType, true);
             }
         }
 
         for (int stopType : sabrCtxSendingPolicy.getStopPolicyList()) {
-            if (!sabrContextsToSend.contains(stopType)) {
+            if (!sabrContextsToSend.get(stopType)) {
                 Log.d(TAG, "Server requested to disable SABR Context Update for type %s", stopType);
-                sabrContextsToSend.remove(stopType);
+                sabrContextsToSend.delete(stopType);
             }
         }
 
         for (int discardType : sabrCtxSendingPolicy.getDiscardPolicyList()) {
-            if (!sabrContextsToSend.contains(discardType)) {
+            if (!sabrContextsToSend.get(discardType)) {
                 Log.d(TAG, "Server requested to discard SABR Context Update for type %s", discardType);
-                sabrContextUpdates.remove(discardType);
+                sabrContextUpdates.delete(discardType);
             }
         }
     }
@@ -791,10 +794,16 @@ public class SabrProcessor {
     }
 
     private List<SabrContext> createSabrContexts() {
-        List<SabrContext> result = new ArrayList<>();
+        int size = sabrContextUpdates.size();
+        if (size == 0 || sabrContextsToSend.size() == 0) {
+            return Collections.emptyList();
+        }
 
-        for (SabrContextUpdate context : sabrContextUpdates.values()) {
-            if (sabrContextsToSend.contains(context.getType())) {
+        List<SabrContext> result = new ArrayList<>(size);
+
+        for (int i = 0; i < size; i++) {
+            SabrContextUpdate context = sabrContextUpdates.valueAt(i);
+            if (sabrContextsToSend.get(context.getType())) {
                 result.add(
                         SabrContext.newBuilder()
                             .setType(context.getType())
@@ -808,10 +817,16 @@ public class SabrProcessor {
     }
 
     private List<Integer> createUnsentSabrContexts() {
-        List<Integer> result = new ArrayList<>();
+        int size = sabrContextsToSend.size();
+        if (size == 0) {
+            return Collections.emptyList();
+        }
 
-        for (Integer contextType : sabrContextsToSend) {
-            if (!sabrContextUpdates.containsKey(contextType)) {
+        List<Integer> result = new ArrayList<>(size);
+
+        for (int i = 0; i < size; i++) {
+            int contextType = sabrContextsToSend.keyAt(i);
+            if (sabrContextUpdates.indexOfKey(contextType) < 0) {
                 result.add(contextType);
             }
         }

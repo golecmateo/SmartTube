@@ -1,5 +1,7 @@
 package com.google.android.exoplayer2.source.sabr.parser;
 
+import android.util.SparseBooleanArray;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -54,9 +56,7 @@ import com.liskovsoft.sharedutils.querystringparser.UrlQueryStringFactory;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 public class SabrStream {
     private static final String TAG = SabrStream.class.getSimpleName();
@@ -77,23 +77,7 @@ public class SabrStream {
      * How long the parts of an init request's response are told (see #getInitResponseParts): past it, " ..."
      */
     private static final int MAX_INIT_RESPONSE_PARTS_LENGTH = 600;
-    private final int[] KNOWN_PARTS = {
-            UMPPartId.MEDIA_HEADER,
-            UMPPartId.MEDIA,
-            UMPPartId.MEDIA_END,
-            UMPPartId.STREAM_PROTECTION_STATUS,
-            UMPPartId.SABR_REDIRECT,
-            UMPPartId.FORMAT_INITIALIZATION_METADATA,
-            UMPPartId.NEXT_REQUEST_POLICY,
-            UMPPartId.LIVE_METADATA, // a live stream's head and seekable range, in each response
-            UMPPartId.SABR_SEEK, // e.g. to a live stream's head, when the time asked for is out of its range
-            UMPPartId.SABR_ERROR,
-            UMPPartId.SABR_CONTEXT_UPDATE,
-            UMPPartId.SABR_CONTEXT_SENDING_POLICY,
-            UMPPartId.RELOAD_PLAYER_RESPONSE,
-            //UMPPartId.SNACKBAR_MESSAGE // ???
-    };
-    private final int[] IGNORED_PARTS = {
+    private static final int[] IGNORED_PARTS = {
             UMPPartId.REQUEST_IDENTIFIER,
             UMPPartId.REQUEST_CANCELLATION_POLICY,
             UMPPartId.PLAYBACK_START_POLICY,
@@ -107,7 +91,7 @@ public class SabrStream {
     private final UMPDecoder decoder;
     private final SabrProcessor processor;
     private final NoSegmentsTracker noNewSegmentsTracker;
-    private final Set<Integer> unknownPartTypes;
+    private final SparseBooleanArray unknownPartTypes;
     private int sqMismatchForwardCount;
     private int sqMismatchBacktrackCount;
     private boolean receivedNewSegments;
@@ -265,7 +249,7 @@ public class SabrStream {
 
         // Whether we got any new (not consumed) segments in the request
         noNewSegmentsTracker = new NoSegmentsTracker();
-        unknownPartTypes = new HashSet<>();
+        unknownPartTypes = new SparseBooleanArray();
 
         sqMismatchBacktrackCount = 0;
         sqMismatchForwardCount = 0;
@@ -635,7 +619,7 @@ public class SabrStream {
         }
 
         if (!contains(IGNORED_PARTS, part.partId)) {
-            unknownPartTypes.add(part.partId);
+            unknownPartTypes.put(part.partId, true);
         }
 
         Log.d(TAG, "Unhandled part type %s", part.partId);
@@ -960,6 +944,27 @@ public class SabrStream {
         return false;
     }
 
+    private static boolean isKnownPart(int partId) {
+        switch (partId) {
+            case UMPPartId.MEDIA:
+            case UMPPartId.MEDIA_HEADER:
+            case UMPPartId.MEDIA_END:
+            case UMPPartId.STREAM_PROTECTION_STATUS:
+            case UMPPartId.SABR_REDIRECT:
+            case UMPPartId.FORMAT_INITIALIZATION_METADATA:
+            case UMPPartId.NEXT_REQUEST_POLICY:
+            case UMPPartId.LIVE_METADATA:
+            case UMPPartId.SABR_SEEK:
+            case UMPPartId.SABR_ERROR:
+            case UMPPartId.SABR_CONTEXT_UPDATE:
+            case UMPPartId.SABR_CONTEXT_SENDING_POLICY:
+            case UMPPartId.RELOAD_PLAYER_RESPONSE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private UMPPart nextKnownUMPPart(@NonNull ExtractorInput extractorInput) {
         UMPPart part;
 
@@ -974,8 +979,10 @@ public class SabrStream {
             rememberPart(part);
 
             // Normal reading: 47, 58. 52, 53, 42, 35, 20, 21, 22, 20...
-            if (contains(KNOWN_PARTS, part.partId)) {
-                Log.d(TAG, "Found known part: id=%s, size=%s, position=%s", part.partId, part.size, part.data.getPosition());
+            if (isKnownPart(part.partId)) {
+                if (part.partId != UMPPartId.MEDIA) {
+                    Log.d(TAG, "Found known part: id=%s, size=%s, position=%s", part.partId, part.size, part.data.getPosition());
+                }
                 break;
             } else {
                 String msg = String.format("Unknown part encountered: id=%s, size=%s, position=%s", part.partId, part.size, part.data.getPosition());

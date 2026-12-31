@@ -1,5 +1,6 @@
 package com.google.android.exoplayer2.source.sabr;
 
+import android.util.LongSparseArray;
 import android.util.SparseArray;
 
 import androidx.annotation.Nullable;
@@ -14,8 +15,6 @@ import com.google.android.exoplayer2.util.Log;
 import com.google.android.exoplayer2.util.ParsableByteArray;
 
 import java.io.IOException;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Keeps the samples of a segment that the server sends again from being queued twice.
@@ -33,8 +32,8 @@ import java.util.Map;
     private static final class Segment {
         private int itag = -1;
         private long sequenceNumber = -1;
-        /** The chunk that queued each sample of the segment, by sample time */
-        private final Map<Long, Chunk> queuedSamples = new HashMap<>();
+        /** The chunk that queued each sample of the segment, by sample time (primitive long[] keys, zero Long boxing) */
+        private final LongSparseArray<Chunk> queuedSamples = new LongSparseArray<>();
         @Nullable private Chunk resentBy;
     }
 
@@ -86,19 +85,35 @@ import java.util.Map;
             segment.resentBy = null;
         }
 
-        Chunk queuedBy = segment.queuedSamples.get(timeUs);
+        LongSparseArray<Chunk> queuedSamples = segment.queuedSamples;
+        int size = queuedSamples.size();
 
-        if (queuedBy != null && queuedBy != chunk) {
-            if (segment.resentBy != chunk) {
-                segment.resentBy = chunk;
-                Log.w(TAG, "Segment " + sequenceNumber + " of itag " + itag
-                        + " was sent again, dropping the samples already queued");
-            }
-
-            return false;
+        // Common case: samples arrive in strictly increasing presentation time order -> O(1) append without binary search.
+        if (size == 0 || timeUs > queuedSamples.keyAt(size - 1)) {
+            queuedSamples.append(timeUs, chunk);
+            return true;
         }
 
-        segment.queuedSamples.put(timeUs, chunk);
+        int index = queuedSamples.indexOfKey(timeUs);
+
+        if (index >= 0) {
+            Chunk queuedBy = queuedSamples.valueAt(index);
+
+            if (queuedBy != null && queuedBy != chunk) {
+                if (segment.resentBy != chunk) {
+                    segment.resentBy = chunk;
+                    Log.w(TAG, "Segment " + sequenceNumber + " of itag " + itag
+                            + " was sent again, dropping the samples already queued");
+                }
+
+                return false;
+            }
+
+            queuedSamples.setValueAt(index, chunk);
+            return true;
+        }
+
+        queuedSamples.put(timeUs, chunk);
 
         return true;
     }

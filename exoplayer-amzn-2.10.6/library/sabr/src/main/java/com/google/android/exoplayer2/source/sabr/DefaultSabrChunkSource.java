@@ -2,6 +2,7 @@ package com.google.android.exoplayer2.source.sabr;
 
 import android.net.Uri;
 import android.os.SystemClock;
+import android.util.SparseArray;
 
 import androidx.annotation.CheckResult;
 import androidx.annotation.Nullable;
@@ -168,7 +169,7 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
     /**
      * By format, the media header whose segment start was last recorded (see recordSegmentStart)
      */
-    private final Map<Integer, MediaHeader> recordedSegmentHeaders = new HashMap<>();
+    private final SparseArray<MediaHeader> recordedSegmentHeaders = new SparseArray<>();
     @Nullable private final SabrSampleDeduplicator sampleDeduplicator;
     private final Map<String, String> sabrHeaders;
     private int nexChunkIdx = -1;

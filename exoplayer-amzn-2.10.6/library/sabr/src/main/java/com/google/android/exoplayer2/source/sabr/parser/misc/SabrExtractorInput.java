@@ -148,7 +148,31 @@ public final class SabrExtractorInput implements ExtractorInput {
 
     @Override
     public int read(byte[] buffer, int offset, int length) throws IOException, InterruptedException {
-        return forward(length, newLength -> data.data.read(buffer, offset, newLength));
+        if (remaining == 0) {
+            return C.RESULT_END_OF_INPUT;
+        }
+
+        if (remaining != C.LENGTH_UNSET) {
+            length = Math.min(length, remaining);
+        }
+
+        fetchData();
+
+        if (data == null) {
+            return C.RESULT_END_OF_INPUT;
+        }
+
+        int newLength = Math.min(getRemaining(), length);
+        int result = data.data.read(buffer, offset, newLength);
+
+        if (result > 0) {
+            position += result;
+            if (remaining != C.LENGTH_UNSET) {
+                remaining -= result;
+            }
+        }
+
+        return result;
     }
 
     @Override
@@ -162,14 +186,79 @@ public final class SabrExtractorInput implements ExtractorInput {
             int offset,
             int length,
             boolean allowEndOfInput) throws IOException, InterruptedException {
-        return forwardFully(length,
-                (total, newLength) -> data.data.readFully(buffer, offset + total, newLength, ALLOW_END_OF_INPUT)
-        );
+        if (remaining != C.LENGTH_UNSET) {
+            if (length > remaining) {
+                throwChunkBoundaryExceeded();
+            }
+            length = Math.min(length, remaining);
+        }
+
+        boolean result = false;
+        int total = 0;
+
+        while (true) {
+            fetchData();
+
+            if (data == null) {
+                if (total > 0) {
+                    throwEOFException();
+                }
+
+                break;
+            }
+
+            int newLength = Math.min(getRemaining(), length - total);
+            result = data.data.readFully(buffer, offset + total, newLength, ALLOW_END_OF_INPUT);
+
+            if (!result) {
+                throwEOFException();
+            }
+
+            position += newLength;
+
+            if (newLength == length - total) {
+                break;
+            }
+
+            total += newLength;
+
+            Log.e(TAG, "Continue forwardFully: total=%s, length=%s", total, length - total);
+        }
+
+        if (remaining != C.LENGTH_UNSET) {
+            remaining -= length;
+        }
+
+        return result;
     }
 
     @Override
     public int skip(int length) throws IOException, InterruptedException {
-        return forward(length, newLength -> data.data.skip(newLength));
+        if (remaining == 0) {
+            return C.RESULT_END_OF_INPUT;
+        }
+
+        if (remaining != C.LENGTH_UNSET) {
+            length = Math.min(length, remaining);
+        }
+
+        fetchData();
+
+        if (data == null) {
+            return C.RESULT_END_OF_INPUT;
+        }
+
+        int newLength = Math.min(getRemaining(), length);
+        int result = data.data.skip(newLength);
+
+        if (result > 0) {
+            position += result;
+            if (remaining != C.LENGTH_UNSET) {
+                remaining -= result;
+            }
+        }
+
+        return result;
     }
 
     @Override
@@ -181,8 +270,50 @@ public final class SabrExtractorInput implements ExtractorInput {
     public boolean skipFully(
             int length,
             boolean allowEndOfInput) throws IOException, InterruptedException {
-        return forwardFully(length,
-                (total, newLength) -> data.data.skipFully(newLength, ALLOW_END_OF_INPUT));
+        if (remaining != C.LENGTH_UNSET) {
+            if (length > remaining) {
+                throwChunkBoundaryExceeded();
+            }
+            length = Math.min(length, remaining);
+        }
+
+        boolean result = false;
+        int total = 0;
+
+        while (true) {
+            fetchData();
+
+            if (data == null) {
+                if (total > 0) {
+                    throwEOFException();
+                }
+
+                break;
+            }
+
+            int newLength = Math.min(getRemaining(), length - total);
+            result = data.data.skipFully(newLength, ALLOW_END_OF_INPUT);
+
+            if (!result) {
+                throwEOFException();
+            }
+
+            position += newLength;
+
+            if (newLength == length - total) {
+                break;
+            }
+
+            total += newLength;
+
+            Log.e(TAG, "Continue forwardFully: total=%s, length=%s", total, length - total);
+        }
+
+        if (remaining != C.LENGTH_UNSET) {
+            remaining -= length;
+        }
+
+        return result;
     }
 
     @Override
@@ -345,107 +476,6 @@ public final class SabrExtractorInput implements ExtractorInput {
         isInitResponseTold = true;
         Log.d(TAG, "Init response %s: %s bytes, parts: %s", howEnded, input != null ? input.getPosition() - basePosition : -1,
                 sabrStream.getInitResponseParts());
-    }
-
-    private interface ForwardCallback {
-        int forward(int newLength) throws IOException, InterruptedException;
-    }
-
-    private int forward(int length, ForwardCallback callback) throws IOException, InterruptedException {
-        if (remaining == 0) {
-            return C.RESULT_END_OF_INPUT;
-        }
-
-        if (remaining != C.LENGTH_UNSET) {
-            length = Math.min(length, remaining);
-        }
-
-        int result = forwardReal(length, callback);
-
-        if (remaining != C.LENGTH_UNSET && result > 0) {
-            remaining -= result;
-        }
-
-        return result;
-    }
-
-    private int forwardReal(int length, ForwardCallback callback) throws IOException, InterruptedException {
-        int result = C.RESULT_END_OF_INPUT;
-
-        fetchData();
-
-        if (data == null) {
-            return result;
-        }
-
-        int newLength = Math.min(getRemaining(), length);
-        result = callback.forward(newLength);
-
-        if (result > 0) {
-            position += result;
-        }
-
-        return result;
-    }
-
-    private interface ForwardFullyCallback {
-        boolean forwardFully(int total, int newLength) throws IOException, InterruptedException;
-    }
-
-    private boolean forwardFully(int length, ForwardFullyCallback callback) throws IOException, InterruptedException {
-        boolean exceeded = remaining != C.LENGTH_UNSET && length > remaining;
-
-        if (exceeded) {
-            throwChunkBoundaryExceeded();
-        }
-
-        if (remaining != C.LENGTH_UNSET) {
-            length = Math.min(length, remaining);
-        }
-
-        boolean result = forwardFullyReal(length, callback);
-
-        if (remaining != C.LENGTH_UNSET) {
-            remaining -= length;
-        }
-
-        return result;
-    }
-
-    private boolean forwardFullyReal(int length, ForwardFullyCallback callback) throws IOException, InterruptedException {
-        boolean result = false;
-        int total = 0;
-
-        while (true) {
-            fetchData();
-
-            if (data == null) {
-                if (total > 0) {
-                    throwEOFException();
-                }
-
-                break;
-            }
-
-            int newLength = Math.min(getRemaining(), length - total);
-            result = callback.forwardFully(total, newLength);
-
-            if (!result) {
-                throwEOFException();
-            }
-
-            position += newLength;
-
-            if (newLength == length - total) {
-                break;
-            }
-
-            total += newLength;
-
-            Log.e(TAG, "Continue forwardFully: total=%s, length=%s", total, length - total);
-        }
-
-        return result;
     }
 
     private long getPositionInt() {
