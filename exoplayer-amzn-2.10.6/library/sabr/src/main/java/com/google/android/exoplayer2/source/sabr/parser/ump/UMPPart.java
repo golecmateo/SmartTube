@@ -4,14 +4,21 @@ import com.google.android.exoplayer2.extractor.ExtractorInput;
 import com.google.android.exoplayer2.source.sabr.parser.exceptions.BrokenPartError;
 
 public class UMPPart {
-    public final int partId;
-    public final int size;
-    public final ExtractorInput data;
+    public int partId;
+    public int size;
+    public ExtractorInput data;
 
     public UMPPart(int partId, int size, ExtractorInput data) {
         this.partId = partId;
         this.size = size;
         this.data = data;
+    }
+
+    public UMPPart reset(int partId, int size, ExtractorInput data) {
+        this.partId = partId;
+        this.size = size;
+        this.data = data;
+        return this;
     }
 
     public UMPInputStream toStream() {

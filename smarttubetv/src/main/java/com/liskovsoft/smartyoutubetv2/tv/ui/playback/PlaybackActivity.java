@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
 import android.annotation.TargetApi;
+import android.app.ActivityManager;
 import android.app.PictureInPictureParams;
 import android.os.Build;
 import android.os.Bundle;
@@ -9,6 +10,8 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 
 import androidx.fragment.app.Fragment;
+
+import com.bumptech.glide.Glide;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
@@ -39,6 +42,8 @@ public class PlaybackActivity extends LeanbackActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Avoid redundant fullscreen window background overdraw underneath SurfaceView.
+        getWindow().setBackgroundDrawable(null);
         setContentView(R.layout.fragment_playback);
         Fragment fragment =
                 getSupportFragmentManager().findFragmentByTag(getString(R.string.playback_tag));
@@ -197,6 +202,17 @@ public class PlaybackActivity extends LeanbackActivity {
         super.finishReally();
 
         mPlaybackFragment.onFinish();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+
+        // Reclaim offscreen browse thumbnail bitmaps & Glide pools before video buffers grow on low-RAM TVs.
+        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (am != null && Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice()) {
+            Glide.get(this).clearMemory();
+        }
     }
 
     @Override

@@ -169,7 +169,15 @@ public final class Video {
         video.clickTrackingParams = item.getClickTrackingParams();
         video.durationMs = item.getDurationMs();
         video.searchQuery = item.getSearchQuery();
-        video.mediaItem = item;
+        // Detach Gson-backed MediaItem wrappers so parsed YouTube JSON ASTs can be GC'd immediately.
+        String itemClassName = item.getClass().getSimpleName();
+        video.mediaItem = ("WrapperMediaItem".equals(itemClassName)
+                || "NextMediaItem".equals(itemClassName)
+                || "ShuffleMediaItem".equals(itemClassName)
+                || "GuideMediaItem".equals(itemClassName)
+                || "TabMediaItem".equals(itemClassName))
+                ? SimpleMediaItem.from(item)
+                : item;
 
         return video;
     }

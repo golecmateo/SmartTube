@@ -156,7 +156,7 @@ public class VideoCardPresenter extends LongClickPresenter {
                 .override(mWidth, mHeight)
                 // com.liskovsoft.smartyoutubetv2.tv.util.CacheGlideModule
                 // Cache makes app crashing on old android versions
-                .diskCacheStrategy(VERSION.SDK_INT > 21 ? DiskCacheStrategy.ALL : DiskCacheStrategy.NONE)
+                .diskCacheStrategy(VERSION.SDK_INT > 21 ? DiskCacheStrategy.RESOURCE : DiskCacheStrategy.NONE)
                 .listener(mErrorListener)
                 .error(
                     // Updated thumbnail url not found
@@ -164,6 +164,8 @@ public class VideoCardPresenter extends LongClickPresenter {
                         .load(video.cardImageUrl) // always working
                         //.placeholder(mDefaultCardImage)
                         .apply(ViewUtil.glideOptions())
+                        .override(mWidth, mHeight)
+                        .diskCacheStrategy(VERSION.SDK_INT > 21 ? DiskCacheStrategy.RESOURCE : DiskCacheStrategy.NONE)
                         .listener(mErrorListener)
                         .error(R.drawable.card_placeholder) // R.color.lb_grey
                 )

@@ -26,13 +26,62 @@ public final class SimpleMediaItem implements MediaItem {
     private int mPlaylistIndex;
     private boolean mIsLive;
     private boolean mIsUpcoming;
+    private boolean mIsShorts;
     private boolean mIsMovie;
+    private boolean mHasUploads;
+    private long mDurationMs;
+    private String mSearchQuery;
     private String mClickTrackingParams;
     private String mFeedbackToken;
     private String mFeedbackToken2;
     private FeedbackEndpoint mFeedbackEndpoint;
 
     private SimpleMediaItem() {
+    }
+
+    /**
+     * Copies scalar fields out of a heavyweight Gson-backed MediaItem (e.g. WrapperMediaItem)
+     * so the underlying JSON parse tree can be garbage-collected immediately.
+     */
+    public static MediaItem from(MediaItem item) {
+        if (item == null || item instanceof SimpleMediaItem) {
+            return item;
+        }
+
+        SimpleMediaItem mediaItem = new SimpleMediaItem();
+
+        mediaItem.mId = item.getId();
+        mediaItem.mTitle = item.getTitle();
+        mediaItem.mSecondTitle = item.getSecondTitle();
+        mediaItem.mContentType = item.getContentType();
+        mediaItem.mType = item.getType();
+        mediaItem.mVideoId = item.getVideoId();
+        mediaItem.mChannelId = item.getChannelId();
+        mediaItem.mBackgroundImageUrl = item.getBackgroundImageUrl();
+        mediaItem.mCardImageUrl = item.getCardImageUrl();
+        mediaItem.mAuthor = item.getAuthor();
+        mediaItem.mPercentWatched = item.getPercentWatched();
+        mediaItem.mStartTimeSeconds = item.getStartTimeSeconds();
+        mediaItem.mBadgeText = item.getBadgeText();
+        mediaItem.mHaseNewContent = item.hasNewContent();
+        mediaItem.mVideoPreviewUrl = item.getVideoPreviewUrl();
+        mediaItem.mPlaylistId = item.getPlaylistId();
+        mediaItem.mPlaylistIndex = item.getPlaylistIndex();
+        mediaItem.mParams = item.getParams();
+        mediaItem.mReloadPageKey = item.getReloadPageKey();
+        mediaItem.mIsLive = item.isLive();
+        mediaItem.mIsUpcoming = item.isUpcoming();
+        mediaItem.mIsShorts = item.isShorts();
+        mediaItem.mIsMovie = item.isMovie();
+        mediaItem.mHasUploads = item.hasUploads();
+        mediaItem.mDurationMs = item.getDurationMs();
+        mediaItem.mSearchQuery = item.getSearchQuery();
+        mediaItem.mClickTrackingParams = item.getClickTrackingParams();
+        mediaItem.mFeedbackToken = item.getFeedbackToken();
+        mediaItem.mFeedbackToken2 = item.getFeedbackToken2();
+        mediaItem.mFeedbackEndpoint = item.getFeedbackEndpoint();
+
+        return mediaItem;
     }
 
     public static MediaItem from(MediaItemMetadata metadata) {
@@ -102,7 +151,7 @@ public final class SimpleMediaItem implements MediaItem {
 
     @Override
     public boolean isShorts() {
-        return false;
+        return mIsShorts;
     }
 
     @Override
@@ -192,7 +241,7 @@ public final class SimpleMediaItem implements MediaItem {
 
     @Override
     public long getDurationMs() {
-        return 0;
+        return mDurationMs;
     }
 
     @Override
@@ -267,7 +316,7 @@ public final class SimpleMediaItem implements MediaItem {
 
     @Override
     public boolean hasUploads() {
-        return false;
+        return mHasUploads;
     }
 
     @Override
@@ -277,6 +326,6 @@ public final class SimpleMediaItem implements MediaItem {
 
     @Override
     public String getSearchQuery() {
-        return null;
+        return mSearchQuery;
     }
 }

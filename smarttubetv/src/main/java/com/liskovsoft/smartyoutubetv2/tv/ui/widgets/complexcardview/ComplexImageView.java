@@ -1,16 +1,17 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.widgets.complexcardview;
 
 import android.content.Context;
+import android.content.res.Resources;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.text.TextPaint;
 import android.util.AttributeSet;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.ImageView.ScaleType;
-import android.widget.ProgressBar;
-import android.widget.RelativeLayout;
-import android.widget.TextView;
 
 import com.bumptech.glide.Glide;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
@@ -21,21 +22,42 @@ import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 import java.lang.ref.WeakReference;
 
-public class ComplexImageView extends RelativeLayout {
+/**
+ * Single-pass FrameLayout video card media view.
+ * Draws the watched progress bar and duration/LIVE/SHORTS badge directly on Canvas in
+ * {@link #dispatchDraw(Canvas)} with zero per-frame allocations, eliminating 4 child Views
+ * per card (LinearLayout, TextView, CardProgressBar, and unused preview FrameLayout).
+ */
+public class ComplexImageView extends FrameLayout {
     private static final long PLAYER_START_DELAY_MS = 2_000;
+    private static final int PROGRESS_TRACK_COLOR = 0x80606060;
+    private static final int PROGRESS_FILL_COLOR = 0xFFE53935;
+    private static final int BADGE_TEXT_COLOR = 0xFFF0F0F0;
+
+    private static Paint sRectPaint;
+    private static TextPaint sBadgeTextPaint;
+    private static float sBadgeMarginPx;
+    private static float sBadgePadHPx;
+    private static float sBadgePadVPx;
+    private static float sProgressHeightPx;
+    private static float sBadgeTextHeightPx;
+    private static float sBadgeTextBaselineOffsetPx;
+
     private ImageView mMainImage;
     private ImageView mPreviewImage;
     private EmbedPlayerView mPreviewPlayer;
     private FrameLayout mPreviewContainer;
-    private ProgressBar mProgressBar;
-    private TextView mBadgeText;
-    private ViewGroup mProgressContainer;
     private int mPreviewWidth;
     private int mPreviewHeight;
     private Runnable mCreateAndStartPlayer;
     private WeakReference<Video> mVideo;
     private boolean mIsPreviewUrlEnabled;
     private boolean mMute;
+
+    private String mBadgeText;
+    private float mBadgeTextWidth;
+    private int mBadgeColor = Color.BLACK;
+    private int mProgress;
 
     public ComplexImageView(Context context) {
         super(context);
@@ -53,12 +75,79 @@ public class ComplexImageView extends RelativeLayout {
     }
 
     private void init() {
+        ensureSharedPaints(getContext());
         inflate(getContext(), R.layout.text_badge_image_view, this);
         mMainImage = findViewById(R.id.main_image);
-        mBadgeText = findViewById(R.id.extra_text_badge);
-        mProgressBar = findViewById(R.id.clip_progress);
-        mProgressContainer = findViewById(R.id.clip_info);
-        mPreviewContainer = findViewById(R.id.preview_container);
+    }
+
+    private static void ensureSharedPaints(Context context) {
+        if (sRectPaint != null) {
+            return;
+        }
+        Resources res = context.getResources();
+        float density = res.getDisplayMetrics().density;
+
+        sRectPaint = new Paint();
+        sRectPaint.setStyle(Paint.Style.FILL);
+
+        sBadgeTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        sBadgeTextPaint.setColor(BADGE_TEXT_COLOR);
+        sBadgeTextPaint.setTypeface(Typeface.DEFAULT);
+        sBadgeTextPaint.setTextSize(res.getDimension(R.dimen.card_badge_text_size));
+
+        Paint.FontMetrics fm = sBadgeTextPaint.getFontMetrics();
+        sBadgeTextHeightPx = fm.descent - fm.ascent;
+        sBadgeTextBaselineOffsetPx = -fm.ascent;
+
+        sBadgeMarginPx = res.getDimension(R.dimen.lb_basic_card_info_badge_margin);
+        sBadgePadHPx = res.getDimension(R.dimen.lb_details_description_title_padding_adjust_bottom);
+        sBadgePadVPx = Math.max(1f, density);
+        sProgressHeightPx = Math.max(3f * density, sBadgeMarginPx * 0.5f);
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+
+        int width = getWidth();
+        int height = getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+
+        float bottomY = height;
+
+        // 1. Watched progress bar at the bottom edge of the thumbnail
+        if (mProgress > 0) {
+            float barTop = bottomY - sProgressHeightPx;
+            sRectPaint.setColor(PROGRESS_TRACK_COLOR);
+            canvas.drawRect(0f, barTop, width, bottomY, sRectPaint);
+
+            float clamped = Math.min(100, mProgress) / 100f;
+            sRectPaint.setColor(PROGRESS_FILL_COLOR);
+            canvas.drawRect(0f, barTop, width * clamped, bottomY, sRectPaint);
+            bottomY = barTop;
+        }
+
+        // 2. Duration / LIVE / SHORTS / NEW badge pill at bottom-right
+        if (mBadgeText != null && !mBadgeText.isEmpty()) {
+            float boxWidth = mBadgeTextWidth + sBadgePadHPx * 2f;
+            float boxHeight = sBadgeTextHeightPx + sBadgePadVPx * 2f;
+            float right = width - sBadgeMarginPx;
+            float left = Math.max(sBadgeMarginPx, right - boxWidth);
+            float bottom = bottomY - (mProgress > 0 ? sBadgeMarginPx * 0.5f : sBadgeMarginPx);
+            float top = bottom - boxHeight;
+
+            sRectPaint.setColor(mBadgeColor);
+            canvas.drawRect(left, top, right, bottom, sRectPaint);
+
+            canvas.drawText(
+                    mBadgeText,
+                    left + sBadgePadHPx,
+                    top + sBadgePadVPx + sBadgeTextBaselineOffsetPx,
+                    sBadgeTextPaint
+            );
+        }
     }
 
     /**
@@ -93,38 +182,34 @@ public class ComplexImageView extends RelativeLayout {
      * Sets the badge text.
      */
     public void setBadgeText(String text) {
-        if (mBadgeText == null) {
+        if (text == null ? mBadgeText == null : text.equals(mBadgeText)) {
             return;
         }
-        if (text != null) {
-            mBadgeText.setText(text);
-            mBadgeText.setVisibility(View.VISIBLE);
-        } else {
-            mBadgeText.setVisibility(View.INVISIBLE);
-        }
+        mBadgeText = text;
+        mBadgeTextWidth = (text != null && !text.isEmpty()) ? sBadgeTextPaint.measureText(text) : 0f;
+        invalidate();
     }
 
     public void setBadgeColor(int color) {
-        if (mBadgeText == null) {
+        if (mBadgeColor == color) {
             return;
         }
-
-        mBadgeText.setBackgroundColor(color);
+        mBadgeColor = color;
+        if (mBadgeText != null) {
+            invalidate();
+        }
     }
 
     /**
      * Sets the progress.
      */
     public void setProgress(int percent) {
-        if (mProgressBar == null) {
+        int clamped = Math.max(0, Math.min(100, percent));
+        if (mProgress == clamped) {
             return;
         }
-        if (percent > 0) {
-            mProgressBar.setProgress(percent);
-            mProgressBar.setVisibility(View.VISIBLE);
-        } else {
-            mProgressBar.setVisibility(View.INVISIBLE);
-        }
+        mProgress = clamped;
+        invalidate();
     }
 
     public void setPreviewUrlEnabled(boolean enabled) {
@@ -141,6 +226,16 @@ public class ComplexImageView extends RelativeLayout {
         mMute = mute;
     }
 
+    private FrameLayout ensurePreviewContainer() {
+        if (mPreviewContainer == null) {
+            mPreviewContainer = new FrameLayout(getContext());
+            mPreviewContainer.setVisibility(View.GONE);
+            addView(mPreviewContainer, new FrameLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        }
+        return mPreviewContainer;
+    }
+
     public void startPlayback() {
         if (getVideo() == null) {
             return;
@@ -150,12 +245,13 @@ public class ComplexImageView extends RelativeLayout {
             if (getVideo().previewUrl == null)
                 return;
 
+            FrameLayout container = ensurePreviewContainer();
             if (mPreviewImage == null) {
                 mPreviewImage = new ImageView(getContext());
                 mPreviewImage.setScaleType(ScaleType.CENTER_CROP);
                 mPreviewImage.setAdjustViewBounds(true);
-                mPreviewContainer.addView(mPreviewImage, new FrameLayout.LayoutParams(mPreviewWidth, mPreviewHeight));
-                mPreviewContainer.setVisibility(View.VISIBLE);
+                container.addView(mPreviewImage, new FrameLayout.LayoutParams(mPreviewWidth, mPreviewHeight));
+                container.setVisibility(View.VISIBLE);
             }
 
             Glide.with(getContext().getApplicationContext()) // FIX: "You cannot start a load for a destroyed activity"
@@ -176,14 +272,15 @@ public class ComplexImageView extends RelativeLayout {
             return;
         }
 
+        FrameLayout container = ensurePreviewContainer();
         if (mPreviewPlayer == null) {
             mPreviewPlayer = new EmbedPlayerView(getContext());
             mPreviewPlayer.setQuality(Math.min(mPreviewWidth, mPreviewHeight) < 300 ? EmbedPlayerView.QUALITY_LOW : EmbedPlayerView.QUALITY_NORMAL);
             mPreviewPlayer.setUseController(false);
             mPreviewPlayer.setMute(mMute);
             mPreviewPlayer.setBackgroundColor(Color.BLACK);
-            mPreviewContainer.addView(mPreviewPlayer, new FrameLayout.LayoutParams(mPreviewWidth, mPreviewHeight));
-            mPreviewContainer.setVisibility(View.VISIBLE);
+            container.addView(mPreviewPlayer, new FrameLayout.LayoutParams(mPreviewWidth, mPreviewHeight));
+            container.setVisibility(View.VISIBLE);
         }
 
         mPreviewPlayer.openVideo(getVideo());
@@ -202,7 +299,7 @@ public class ComplexImageView extends RelativeLayout {
             if (getVideo().previewUrl == null)
                 return;
 
-            if (mPreviewImage != null) {
+            if (mPreviewImage != null && mPreviewContainer != null) {
                 mPreviewContainer.removeView(mPreviewImage);
                 mPreviewContainer.setVisibility(View.GONE);
                 mPreviewImage.setImageDrawable(null);
@@ -212,17 +309,18 @@ public class ComplexImageView extends RelativeLayout {
         } else if (getVideo().videoId != null) {
             Utils.removeCallbacks(mCreateAndStartPlayer);
 
-            if (mPreviewPlayer != null) {
+            if (mPreviewPlayer != null && mPreviewContainer != null) {
                 mPreviewContainer.setVisibility(View.GONE);
                 if (stopImmediately) {
                     mPreviewPlayer.finish();
                     mPreviewContainer.removeView(mPreviewPlayer);
                 } else {
                     EmbedPlayerView epv = mPreviewPlayer;
+                    FrameLayout container = mPreviewContainer;
                     epv.setMute(true);
                     Utils.postDelayed(() -> {
                         epv.finish();
-                        mPreviewContainer.removeView(epv);
+                        container.removeView(epv);
                     }, 500);
                 }
                 mPreviewPlayer = null;
@@ -243,23 +341,8 @@ public class ComplexImageView extends RelativeLayout {
     }
 
     public void setMainImageDimensions(int width, int height) {
-        setPreviewDimensions(width, height);
-        setProgressDimensions(width, height);
-    }
-
-    private void setProgressDimensions(int width, int height) {
-        ViewGroup.LayoutParams lp = mProgressContainer.getLayoutParams();
-        lp.width = width;
-        mProgressContainer.setLayoutParams(lp);
-    }
-
-    private void setPreviewDimensions(int width, int height) {
         mPreviewWidth = width;
         mPreviewHeight = height;
-        //ViewGroup.LayoutParams lp = mPreviewImage.getLayoutParams();
-        //lp.width = width;
-        //lp.height = height;
-        //mPreviewImage.setLayoutParams(lp);
     }
 
     private Video getVideo() {

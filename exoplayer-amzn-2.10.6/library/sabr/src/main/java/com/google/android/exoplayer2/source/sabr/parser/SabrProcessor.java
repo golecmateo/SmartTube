@@ -93,6 +93,8 @@ public class SabrProcessor {
      */
     private final Map<Integer, MediaHeader> responseFirstHeaders = new java.util.concurrent.ConcurrentHashMap<>();
     private final FormatSelector emptySelector;
+    private final ProcessMediaResult reusableMediaResult = new ProcessMediaResult();
+    private final MediaSegmentDataSabrPart reusableMediaSegmentDataPart = new MediaSegmentDataSabrPart();
     private SabrStreamError unthrownError;
 
     public SabrProcessor(
@@ -309,10 +311,11 @@ public class SabrProcessor {
         int segmentStartBytes = segment.receivedDataLength;
         segment.receivedDataLength += contentLength;
 
-        ProcessMediaResult result = new ProcessMediaResult();
+        ProcessMediaResult result = reusableMediaResult;
+        result.sabrPart = null;
 
         if (!segment.discard) {
-            result.sabrPart = new MediaSegmentDataSabrPart(
+            reusableMediaSegmentDataPart.reset(
                     segment.initializedFormat.formatSelector,
                     segment.formatId,
                     segment.sequenceNumber,
@@ -323,6 +326,7 @@ public class SabrProcessor {
                     contentLength,
                     segmentStartBytes
             );
+            result.sabrPart = reusableMediaSegmentDataPart;
         } else {
             data.skipFully(contentLength);
         }

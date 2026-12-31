@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.exoplayer.other;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.os.Build;
 import android.os.Handler;
@@ -20,6 +21,7 @@ import com.google.android.exoplayer2.drm.MediaDrmCallback;
 import com.google.android.exoplayer2.drm.UnsupportedDrmException;
 import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
 import com.google.android.exoplayer2.upstream.BandwidthMeter;
+import com.google.android.exoplayer2.upstream.DefaultAllocator;
 import com.google.android.exoplayer2.upstream.TransferListener;
 import com.liskovsoft.sharedutils.helpers.DeviceHelpers;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
@@ -28,7 +30,12 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import java.util.UUID;
 
 public class ExoPlayerInitializer {
+    private static final long LOW_RAM_THRESHOLD_BYTES = 1_536L * 1024 * 1024; // 1.5 GB
+    private static final int LOW_RAM_MAX_BUFFER_BYTES = 8 * 1024 * 1024; // 8 MB hard cap
+    private static final int LOW_RAM_MEDIUM_TARGET_BYTES = 4 * 1024 * 1024; // 4 MB (~8-10s @ 3-4Mbps 1080p)
+    private static final int LOW_RAM_ALLOCATION_SEGMENT_BYTES = 16 * 1024; // 16 KB slabs (vs 64 KB default)
     private final int mMaxBufferBytes;
+    private final boolean mIsLowRam;
     private final PlayerData mPlayerData;
     private final PlayerTweaksData mPlayerTweaksData;
     private VolumeBooster mVolumeBooster;
@@ -41,11 +48,15 @@ public class ExoPlayerInitializer {
         mPlayerTweaksData = PlayerTweaksData.instance(context);
 
         long deviceRam = DeviceHelpers.getDeviceRam(context);
+        ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        mIsLowRam = (am != null && Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice())
+                || (deviceRam > 0 && deviceRam <= LOW_RAM_THRESHOLD_BYTES);
 
         // If ram is too big, bigger then max int value DeviceRam will return a negative number...
         // use 196MB as that can only happens if device has more than 17GB of RAM, so 196 is enough and safe
         // https://github.com/yuliskov/SmartYouTubeTV/issues/532
-        mMaxBufferBytes = deviceRam <= 0 ? 196_000_000 : (int)(deviceRam / 18);
+        int ramShareBytes = deviceRam <= 0 ? 196_000_000 : (int) (deviceRam / 18);
+        mMaxBufferBytes = mIsLowRam ? Math.min(ramShareBytes, LOW_RAM_MAX_BUFFER_BYTES) : ramShareBytes;
     }
 
     public SimpleExoPlayer createPlayer(Context context, DefaultRenderersFactory renderersFactory, DefaultTrackSelector trackSelector) {
@@ -121,26 +132,55 @@ public class ExoPlayerInitializer {
 
         switch (mPlayerData.getVideoBufferType()) {
             case PlayerData.BUFFER_HIGHEST:
-                minBufferMs = 50_000;
-                maxBufferMs = 100_000;
-                // Infinite buffer works awfully on live streams. Constant stuttering.
-                //maxBufferMs = 36_000_000; // technical infinity, recommended here a very high number, the max will be based on setTargetBufferBytes() value
-                baseBuilder
-                        .setTargetBufferBytes(mMaxBufferBytes);
-                baseBuilder.setBackBuffer(minBufferMs, true);
+                if (mIsLowRam) {
+                    minBufferMs = 10_000;
+                    maxBufferMs = 15_000;
+                    baseBuilder
+                            .setTargetBufferBytes(mMaxBufferBytes)
+                            .setPrioritizeTimeOverSizeThresholds(false)
+                            .setBackBuffer(5_000, true)
+                            .setAllocator(new DefaultAllocator(true, LOW_RAM_ALLOCATION_SEGMENT_BYTES));
+                } else {
+                    minBufferMs = 50_000;
+                    maxBufferMs = 100_000;
+                    baseBuilder.setTargetBufferBytes(mMaxBufferBytes);
+                    baseBuilder.setBackBuffer(minBufferMs, true);
+                }
                 break;
             case PlayerData.BUFFER_HIGH:
-                minBufferMs = 50_000;
-                maxBufferMs = 50_000;
-                baseBuilder.setBackBuffer(minBufferMs, true);
+                if (mIsLowRam) {
+                    minBufferMs = 8_000;
+                    maxBufferMs = 12_000;
+                    baseBuilder
+                            .setTargetBufferBytes(mMaxBufferBytes)
+                            .setPrioritizeTimeOverSizeThresholds(false)
+                            .setBackBuffer(5_000, true)
+                            .setAllocator(new DefaultAllocator(true, LOW_RAM_ALLOCATION_SEGMENT_BYTES));
+                } else {
+                    minBufferMs = 50_000;
+                    maxBufferMs = 50_000;
+                    baseBuilder.setBackBuffer(minBufferMs, true);
+                }
                 break;
             case PlayerData.BUFFER_MEDIUM:
-                //minBufferMs = 30_000;
-                //maxBufferMs = 30_000;
+                if (mIsLowRam) {
+                    minBufferMs = 6_000;
+                    maxBufferMs = 10_000;
+                    baseBuilder
+                            .setTargetBufferBytes(LOW_RAM_MEDIUM_TARGET_BYTES)
+                            .setPrioritizeTimeOverSizeThresholds(false)
+                            .setAllocator(new DefaultAllocator(true, LOW_RAM_ALLOCATION_SEGMENT_BYTES));
+                }
                 break;
             case PlayerData.BUFFER_LOW:
                 minBufferMs = 5_000; // LIVE fix
                 maxBufferMs = 5_000; // LIVE fix
+                if (mIsLowRam) {
+                    baseBuilder
+                            .setTargetBufferBytes(LOW_RAM_MEDIUM_TARGET_BYTES / 2)
+                            .setPrioritizeTimeOverSizeThresholds(false)
+                            .setAllocator(new DefaultAllocator(true, LOW_RAM_ALLOCATION_SEGMENT_BYTES));
+                }
                 //bufferForPlaybackMs = 1_000;
                 //bufferForPlaybackAfterRebufferMs = 1_000;
                 break;

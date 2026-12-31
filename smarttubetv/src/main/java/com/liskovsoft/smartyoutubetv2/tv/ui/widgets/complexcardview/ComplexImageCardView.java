@@ -23,6 +23,8 @@ public class ComplexImageCardView extends ImageCardView {
     private Runnable mEnableContentMarquee;
     private boolean mIsCardTextAutoScrollEnabled;
     private boolean mIsBadgeEnabled;
+    private int mLastImageWidth = -1;
+    private int mLastImageHeight = -1;
 
     public ComplexImageCardView(Context context) {
         super(context);
@@ -223,6 +225,11 @@ public class ComplexImageCardView extends ImageCardView {
      */
     @Override
     public void setMainImageDimensions(int width, int height) {
+        if (mLastImageWidth == width && mLastImageHeight == height) {
+            return;
+        }
+        mLastImageWidth = width;
+        mLastImageHeight = height;
         super.setMainImageDimensions(width, height);
         mComplexImageView.setMainImageDimensions(width, height);
     }

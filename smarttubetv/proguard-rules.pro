@@ -1,38 +1,81 @@
-# Add project specific ProGuard rules here.
-# By default, the flags in this file are appended to flags specified
-# in /usr/local/google/home/cartland/android-sdk/tools/proguard/proguard-android.txt
-# You can edit the include path and order by changing the proguardFiles
-# directive in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
-
-# Add any project specific keep options here:
-
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
-# Begin Enable minification
-
-#-ignorewarnings
+# R8 shrinking rules for SmartTube low-RAM release builds
 -dontobfuscate
 
 -keepattributes SourceFile,LineNumberTable
 -keepattributes Signature
 -keepattributes *Annotation*
-#-keepattributes InnerClasses
+-keepattributes InnerClasses,EnclosingMethod
 
-#-keep public class com.liskovsoft.youtubeapi.** { *; }
-#-keep class okhttp3.**{*;}
-#-keep interface okhttp3.** { *; }
+# WebView @JavascriptInterface callbacks (PoToken / BotGuard)
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 
+# Gson & JsonPath reflection models + custom type adapters
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
+-keep public class * implements java.lang.reflect.Type
+-keep class com.liskovsoft.youtubeapi.** { *; }
+-keep class com.liskovsoft.googlecommon.** { *; }
+-keep class com.liskovsoft.mediaserviceinterfaces.** { *; }
+-keep class com.liskovsoft.smartyoutubetv2.common.app.models.** { *; }
+-keep class com.liskovsoft.smartyoutubetv2.common.prefs.** { *; }
+
+# Retrofit service interfaces
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
+
+# J2V8 JNI bridge
+-keep class com.eclipsesource.v8.** { *; }
+
+# Protobuf lite messages (SABR)
+-keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
+
+# Conscrypt & Cronet JNI
+-keep class org.conscrypt.** { *; }
+-keep class org.chromium.** { *; }
+
+# Glide AppGlideModule & WebP integration
+-keep public class * implements com.bumptech.glide.module.GlideModule
+-keep class * extends com.bumptech.glide.module.AppGlideModule { <init>(...); }
+-keep public enum com.bumptech.glide.load.ImageHeaderParser$** { **[] $VALUES; public *; }
+
+# Custom Views & Leanback widgets inflated from XML
+-keep class com.liskovsoft.smartyoutubetv2.tv.ui.** { <init>(android.content.Context, ...); }
+-keep class androidx.leanback.** { <init>(android.content.Context, ...); }
+
+# ExoPlayer reflection (extractors, renderers, media sources)
+-keep class com.google.android.exoplayer2.** { *; }
+
+# Suppress benign third-party warnings during R8
 -dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement
 -dontwarn com.jayway.jsonpath.**
 -dontwarn retrofit2.**
 -dontwarn org.slf4j.**
-
-# End Enable minification
+-dontwarn javax.annotation.**
+-dontwarn sun.misc.Unsafe
+-dontwarn java.lang.invoke.**
+-dontwarn org.conscrypt.**
+-dontwarn org.chromium.**
+-dontwarn org.xbill.DNS.**
+-dontwarn com.google.errorprone.**
+-dontwarn com.google.j2objc.**
+-dontwarn org.checkerframework.**
+-dontwarn com.eclipsesource.v8.**
+-dontwarn net.minidev.**
+-dontwarn org.apache.commons.**
+-dontwarn com.stfalcon.chatkit.**
+-dontwarn io.reactivex.**
+-dontwarn okio.**
+-dontwarn okhttp3.**
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
+-dontwarn com.squareup.**
+-dontwarn com.facebook.**
+-dontwarn android.hardware.**
+-dontwarn android.media.**
+-dontwarn android.view.**
+-dontwarn android.webkit.**
+-dontwarn androidx.**

@@ -119,6 +119,7 @@ public class VideoGroup {
         }
 
         videoGroup.appendPage(mediaGroup.getMediaItems());
+        mediaGroup.releaseRawPayload();
 
         return videoGroup;
     }
@@ -136,6 +137,7 @@ public class VideoGroup {
         }
 
         baseGroup.appendPage(mediaGroup.getMediaItems());
+        mediaGroup.releaseRawPayload();
 
         baseGroup.mAction = ACTION_APPEND;
 

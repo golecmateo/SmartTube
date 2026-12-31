@@ -5,17 +5,33 @@ import com.google.android.exoplayer2.source.sabr.parser.models.FormatSelector;
 import com.google.android.exoplayer2.source.sabr.protos.misc.FormatId;
 
 public class MediaSegmentDataSabrPart implements SabrPart {
-    public final FormatSelector formatSelector;
-    public final FormatId formatId;
-    public final long sequenceNumber;
-    public final boolean isInitSegment;
-    public final long totalSegments;
-    public final long startTimeMs;
-    public final ExtractorInput data;
-    public final int contentLength;
-    public final int segmentStartBytes;
+    public FormatSelector formatSelector;
+    public FormatId formatId;
+    public long sequenceNumber;
+    public boolean isInitSegment;
+    public long totalSegments;
+    public long startTimeMs;
+    public ExtractorInput data;
+    public int contentLength;
+    public int segmentStartBytes;
+
+    public MediaSegmentDataSabrPart() {
+    }
 
     public MediaSegmentDataSabrPart(
+            FormatSelector formatSelector,
+            FormatId formatId,
+            long sequenceNumber,
+            boolean isInitSegment,
+            long totalSegments,
+            long startTimeMs,
+            ExtractorInput data,
+            int contentLength,
+            int segmentStartBytes) {
+        reset(formatSelector, formatId, sequenceNumber, isInitSegment, totalSegments, startTimeMs, data, contentLength, segmentStartBytes);
+    }
+
+    public void reset(
             FormatSelector formatSelector,
             FormatId formatId,
             long sequenceNumber,

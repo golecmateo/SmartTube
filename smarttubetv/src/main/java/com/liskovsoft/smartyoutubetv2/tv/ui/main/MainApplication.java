@@ -1,13 +1,21 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.main;
 
+import android.app.Application;
+import android.content.ComponentCallbacks2;
 import android.os.Build.VERSION;
+import android.webkit.WebView;
 
 import androidx.annotation.NonNull;
 import androidx.multidex.MultiDexApplication;
 import androidx.work.Configuration;
 
+import com.bumptech.glide.Glide;
+
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
+import com.liskovsoft.sharedutils.mylogger.Log;
+import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
+import com.liskovsoft.smartyoutubetv2.tv.BuildConfig;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.AddDeviceView;
@@ -43,6 +51,8 @@ import java.security.Provider;
 import java.security.Security;
 
 public class MainApplication extends MultiDexApplication implements Configuration.Provider { // fix: Didn't find class "com.google.firebase.provider.FirebaseInitProvider"
+    private boolean mIsHelperProcess;
+
     static {
         // fix YouTube bandwidth throttling (best - false)???
         // false is better for streams (less buffering)
@@ -59,6 +69,23 @@ public class MainApplication extends MultiDexApplication implements Configuratio
     public void onCreate() {
         super.onCreate();
 
+        Log.setDebugEnabled(BuildConfig.DEBUG);
+
+        // Lean fast-path for ephemeral helper subprocesses (:potoken WebView and :js V8 solver).
+        // Skip Conscrypt, ViewManager, ExoPlayer, and Glide so helper processes start fast and stay tiny.
+        String processName = getCurrentProcessNameSafe();
+        if (processName != null && (processName.endsWith(":potoken") || processName.endsWith(":js"))) {
+            mIsHelperProcess = true;
+            if (processName.endsWith(":potoken") && VERSION.SDK_INT >= 28) {
+                try {
+                    WebView.setDataDirectorySuffix("potoken");
+                } catch (Throwable ignored) {
+                }
+            }
+            GlobalPreferences.instance(this);
+            return;
+        }
+
         // ByeByeDPI fix
         // https://android-review.googlesource.com/c/platform/external/conscrypt/+/89408/
         // NOTE: Android 10+ (API 29+) uses system Conscrypt TLS; custom Security providers are unnecessary
@@ -67,18 +94,13 @@ public class MainApplication extends MultiDexApplication implements Configuratio
         //    Security.insertProviderAt(Conscrypt.newProvider(), 1);
         //}
 
-        // Important: Initialize the native Conscrypt provider BEFORE reading any configs/SharedPreferences.
-        // Otherwise, early disk I/O shifts the ClassLoader on some Android TV devices, causing silent JNI linking errors.
-        Provider conscryptProvider = null;
-        try {
-            conscryptProvider = Conscrypt.newProvider();
-        } catch (Throwable e) {
-            // UnsatisfiedLinkError
-        }
-
-        if (conscryptProvider != null && NetworkData.instance(this).isConscryptEnabled()) {
+        // Only load bundled native Conscrypt (~1.25 MB .so) when explicitly enabled or on pre-Android 10 devices.
+        if (VERSION.SDK_INT < 29 || NetworkData.instance(this).isConscryptEnabled()) {
             try {
-                Security.insertProviderAt(conscryptProvider, 1);
+                Provider conscryptProvider = Conscrypt.newProvider();
+                if (conscryptProvider != null && NetworkData.instance(this).isConscryptEnabled()) {
+                    Security.insertProviderAt(conscryptProvider, 1);
+                }
             } catch (Throwable e) {
                 // UnsatisfiedLinkError
             }
@@ -88,6 +110,44 @@ public class MainApplication extends MultiDexApplication implements Configuratio
         setupViewManager();
         // A live stream with only a SABR URL is asked its head over it, before the player exists (e.g. a prefetch)
         ExoMediaSourceFactory.installSabrLiveHead();
+    }
+
+    private static String getCurrentProcessNameSafe() {
+        if (VERSION.SDK_INT >= 28) {
+            try {
+                return Application.getProcessName();
+            } catch (Throwable ignored) {
+            }
+        }
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.FileReader("/proc/self/cmdline"))) {
+            String line = reader.readLine();
+            return line != null ? line.trim() : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (mIsHelperProcess) {
+            return;
+        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            Glide.get(this).clearMemory();
+        } else {
+            Glide.get(this).trimMemory(level);
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        if (mIsHelperProcess) {
+            return;
+        }
+        Glide.get(this).clearMemory();
     }
 
     /**

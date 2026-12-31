@@ -8,8 +8,9 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
 public class UMPDecoder {
-    // Reused across reads on this decoder's single loader thread to avoid per-varint byte[] allocation.
+    // Reused across reads on this decoder's single loader thread to avoid per-varint byte[] and per-part UMPPart allocations.
     private final byte[] scratchByte = new byte[1];
+    private final UMPPart reusablePart = new UMPPart(0, 0, null);
 
     public UMPPart decode(@NonNull ExtractorInput extractorInput) {
         try {
@@ -23,7 +24,7 @@ public class UMPDecoder {
                 throw new IllegalStateException("Unexpected EOF while reading part size");
             }
 
-            return new UMPPart(partType, partSize, extractorInput);
+            return reusablePart.reset(partType, partSize, extractorInput);
         } catch (IOException | InterruptedException e) {
             throw new IllegalStateException(e);
         }
