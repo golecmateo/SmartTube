@@ -6,6 +6,8 @@ import android.graphics.Rect;
 import android.os.Build.VERSION;
 import android.util.DisplayMetrics;
 import android.util.Pair;
+import android.util.SparseArray;
+import android.util.SparseIntArray;
 import android.view.WindowManager;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
@@ -15,18 +17,17 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter;
 
-import java.util.HashMap;
 import java.util.Map;
 
 public class GridFragmentHelper {
-    private static final Map<Integer, Pair<Integer, Integer>> sCardDimensPx = new HashMap<>();
-    private static final Map<Integer, Float> sMaxColsNum = new HashMap<>();
+    private static final SparseArray<Pair<Integer, Integer>> sCardDimensPx = new SparseArray<>();
+    private static final SparseIntArray sMaxColsNumBits = new SparseIntArray();
     private static final Runnable sInvalidate = GridFragmentHelper::invalidate;
     private static final int MIN_ADAPTER_SIZE = 6;
 
     private static void invalidate() {
         sCardDimensPx.clear();
-        sMaxColsNum.clear();
+        sMaxColsNumBits.clear();
     }
 
     /**
@@ -44,17 +45,17 @@ public class GridFragmentHelper {
     }
 
     private static float getMaxColsNumFloat(Context context, int cardWidthResId, float cardScale) {
-        Float maxColsNum = sMaxColsNum.get(cardWidthResId);
+        int index = sMaxColsNumBits.indexOfKey(cardWidthResId);
 
-        if (maxColsNum != null) {
-            return maxColsNum;
+        if (index >= 0) {
+            return Float.intBitsToFloat(sMaxColsNumBits.valueAt(index));
         }
 
         ViewManager.instance(context).addOnFinish(sInvalidate);
 
-        maxColsNum = getMaxColsNumFloatInt(context, cardWidthResId, cardScale);
+        float maxColsNum = getMaxColsNumFloatInt(context, cardWidthResId, cardScale);
 
-        sMaxColsNum.put(cardWidthResId, maxColsNum);
+        sMaxColsNumBits.put(cardWidthResId, Float.floatToRawIntBits(maxColsNum));
 
         return maxColsNum;
     }
@@ -142,8 +143,8 @@ public class GridFragmentHelper {
 
         // Find out could we continue an existing one (vertical scroll YouTube layout)
         if (existingAdapter == null) {
-            Float value = sMaxColsNum.get(group.isShorts() ? R.dimen.shorts_card_width : R.dimen.card_width);
-            int minAdapterSize = value != null ? value.intValue() : MIN_ADAPTER_SIZE;
+            int maxColsIdx = sMaxColsNumBits.indexOfKey(group.isShorts() ? R.dimen.shorts_card_width : R.dimen.card_width);
+            int minAdapterSize = maxColsIdx >= 0 ? (int) Float.intBitsToFloat(sMaxColsNumBits.valueAt(maxColsIdx)) : MIN_ADAPTER_SIZE;
 
             for (VideoGroupObjectAdapter adapter : mediaGroupAdapters.values()) {
                 if (canMergeWithGroup(adapter, group)) {

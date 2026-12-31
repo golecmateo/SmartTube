@@ -2,14 +2,11 @@ package com.liskovsoft.smartyoutubetv2.common.autoframerate;
 
 import android.app.Activity;
 import android.content.Context;
-import android.util.Pair;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.autoframerate.internal.DisplayHolder.Mode;
 import com.liskovsoft.smartyoutubetv2.common.autoframerate.internal.DisplaySyncHelper;
 import com.liskovsoft.smartyoutubetv2.common.autoframerate.internal.DisplaySyncHelper.AutoFrameRateListener;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
-
-import java.util.HashMap;
 
 public class AutoFrameRateHelper {
     private static final String TAG = AutoFrameRateHelper.class.getSimpleName();
@@ -17,14 +14,11 @@ public class AutoFrameRateHelper {
     private static final long THROTTLE_INTERVAL_MS = 5_000;
     private final DisplaySyncHelper mSyncHelper;
     private long mPrevCall;
-    private HashMap<Float, Float> mFrameRateMapping;
     private boolean mIsFpsCorrectionEnabled;
     private AutoFrameRateListener mListener;
 
     private AutoFrameRateHelper(Context context) {
         mSyncHelper = new DisplaySyncHelper(context);
-
-        initFrameRateMapping();
     }
 
     public static AutoFrameRateHelper instance(Context context) {
@@ -86,13 +80,6 @@ public class AutoFrameRateHelper {
         mSyncHelper.saveOriginalState();
     }
 
-    private void initFrameRateMapping() {
-        mFrameRateMapping = new HashMap<>();
-        mFrameRateMapping.put(24f, 23.97f);
-        mFrameRateMapping.put(30f, 29.97f);
-        mFrameRateMapping.put(60f, 59.94f);
-    }
-
     public void apply(Activity activity, FormatItem format, boolean force) {
         setContext(activity);
 
@@ -132,8 +119,6 @@ public class AutoFrameRateHelper {
 
         int width = format.getWidth();
         float frameRate = correctFrameRate(format.getFrameRate());
-
-        Pair<Integer, Float> currentFormat = new Pair<>(width, frameRate);
 
         Log.d(TAG, String.format("Applying mode change... Video fps: %s, width: %s, height: %s", frameRate, width, format.getHeight()));
 
@@ -206,8 +191,14 @@ public class AutoFrameRateHelper {
     }
 
     private float correctFrameRate(float frameRate) {
-        if (mIsFpsCorrectionEnabled && mFrameRateMapping.containsKey(frameRate)) {
-            return mFrameRateMapping.get(frameRate);
+        if (mIsFpsCorrectionEnabled) {
+            if (frameRate == 24f) {
+                return 23.97f;
+            } else if (frameRate == 30f) {
+                return 29.97f;
+            } else if (frameRate == 60f) {
+                return 59.94f;
+            }
         }
 
         return frameRate;

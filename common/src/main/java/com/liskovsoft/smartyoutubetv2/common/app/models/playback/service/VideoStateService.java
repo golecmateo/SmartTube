@@ -11,8 +11,12 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.ProfileChangeListener;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class VideoStateService implements ProfileChangeListener {
     @SuppressLint("StaticFieldLeak")
@@ -23,7 +27,7 @@ public class VideoStateService implements ProfileChangeListener {
     // Don't store state inside Video object.
     // As one video might correspond to multiple Video objects.
     private final int mMaxStates;
-    private final List<State> mStates;
+    private final StateList mStates;
     private final AppPrefs mPrefs;
     private static final String DELIM = "&si;";
     private boolean mIsHistoryBroken;
@@ -40,7 +44,7 @@ public class VideoStateService implements ProfileChangeListener {
         mPrefs = AppPrefs.instance(context);
         mPrefs.addListener(this);
         mMaxStates = Utils.isEnoughRam() ? HIGH_RAM_STATE_MAX_SIZE : LOW_RAM_STATE_MAX_SIZE;
-        mStates = Helpers.createSafeLRUList(mMaxStates);
+        mStates = new StateList(mMaxStates);
         restoreState();
     }
 
@@ -65,17 +69,20 @@ public class VideoStateService implements ProfileChangeListener {
     }
 
     public State getByVideoId(String videoId) {
-        for (State state : mStates) {
-            if (Helpers.equals(videoId, state.video.videoId)) {
-                return state;
-            }
-        }
-
-        return null;
+        return mStates.getByVideoId(videoId);
     }
 
     public void removeByVideoId(String videoId) {
-        Helpers.removeIf(mStates, state -> Helpers.equals(state.video.videoId, videoId));
+        boolean removed = false;
+        for (State state : mStates) {
+            if (Helpers.equals(state.video.videoId, videoId)) {
+                mStates.remove(state);
+                removed = true;
+            }
+        }
+        if (removed) {
+            mStates.rebuildIndex();
+        }
         persistState();
     }
 
@@ -247,5 +254,80 @@ public class VideoStateService implements ProfileChangeListener {
         }
 
         return sb.toString();
+    }
+
+    /**
+     * Thread-safe bounded LRU list with an O(1) videoId lookup index (matching first-entry lookup semantics).
+     */
+    private static final class StateList extends CopyOnWriteArrayList<State> {
+        private final int mMaxEntries;
+        private volatile Map<String, State> mByVideoId = Collections.emptyMap();
+
+        StateList(int maxEntries) {
+            mMaxEntries = maxEntries;
+        }
+
+        State getByVideoId(String videoId) {
+            return mByVideoId.get(videoId);
+        }
+
+        @Override
+        public boolean add(State element) {
+            int existingIdx = indexOf(element);
+            if (existingIdx >= 0) {
+                super.remove(existingIdx);
+            }
+
+            if (size() > mMaxEntries) {
+                super.remove(0);
+            }
+
+            boolean added = super.add(element);
+            rebuildIndex();
+            return added;
+        }
+
+        @Override
+        public boolean addAll(Collection<? extends State> c) {
+            boolean changed = super.addAll(c);
+            if (changed) {
+                rebuildIndex();
+            }
+            return changed;
+        }
+
+        @Override
+        public boolean remove(Object o) {
+            boolean removed = super.remove(o);
+            if (removed) {
+                rebuildIndex();
+            }
+            return removed;
+        }
+
+        @Override
+        public void clear() {
+            super.clear();
+            mByVideoId = Collections.emptyMap();
+        }
+
+        void rebuildIndex() {
+            int size = size();
+            if (size == 0) {
+                mByVideoId = Collections.emptyMap();
+                return;
+            }
+
+            Map<String, State> index = new HashMap<>((int) (size / 0.75f) + 1);
+            for (State state : this) {
+                if (state != null && state.video != null) {
+                    String videoId = state.video.videoId;
+                    if (!index.containsKey(videoId)) {
+                        index.put(videoId, state);
+                    }
+                }
+            }
+            mByVideoId = index;
+        }
     }
 }

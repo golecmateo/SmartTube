@@ -11,10 +11,13 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.ProfileChangeListene
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.TreeSet;
 
 public class BlockedChannelData implements ProfileChangeListener {
@@ -28,6 +31,9 @@ public class BlockedChannelData implements ProfileChangeListener {
                 // Keep same named channels with different ids
                 return result != 0 ? result : String.valueOf(channel1.channelId).compareTo(String.valueOf(channel2.channelId));
             });
+    private final Set<String> mBlockedIds = new HashSet<>();
+    private final Set<String> mBlockedNamesWithoutId = new HashSet<>();
+    private final Set<String> mBlockedAllNames = new HashSet<>();
     private final Runnable mPersistStateInt = this::persistStateInt;
     private final List<BlockedChannelListener> mListeners = new ArrayList<>();
 
@@ -84,6 +90,7 @@ public class BlockedChannelData implements ProfileChangeListener {
         }
 
         replaceChannel(new Channel(channelId, channelName));
+        rebuildIndex();
 
         persistState();
         notifyListeners();
@@ -98,6 +105,7 @@ public class BlockedChannelData implements ProfileChangeListener {
         }
 
         removeMatchingChannels(new Channel(channelId, channelName));
+        rebuildIndex();
 
         persistState();
         notifyListeners();
@@ -107,15 +115,46 @@ public class BlockedChannelData implements ProfileChangeListener {
      * Check if a channel is blocked
      */
     public boolean containsChannel(String channelId, String channelName) {
-        String name = normalizeName(channelName);
-
-        for (Channel item : mChannels) {
-            if (matches(item, channelId, name)) {
-                return true;
-            }
+        if (mChannels.isEmpty()) {
+            return false;
         }
 
-        return false;
+        if (channelId != null) {
+            if (mBlockedIds.contains(channelId)) {
+                return true;
+            }
+            if (mBlockedNamesWithoutId.isEmpty() || channelName == null) {
+                return false;
+            }
+            String normalized = normalizeName(channelName);
+            return normalized != null && mBlockedNamesWithoutId.contains(normalized.toLowerCase(Locale.ROOT));
+        }
+
+        if (channelName == null || mBlockedAllNames.isEmpty()) {
+            return false;
+        }
+
+        String normalized = normalizeName(channelName);
+        return normalized != null && mBlockedAllNames.contains(normalized.toLowerCase(Locale.ROOT));
+    }
+
+    private void rebuildIndex() {
+        mBlockedIds.clear();
+        mBlockedNamesWithoutId.clear();
+        mBlockedAllNames.clear();
+
+        for (Channel item : mChannels) {
+            if (item.channelId != null) {
+                mBlockedIds.add(item.channelId);
+            }
+            if (item.channelName != null) {
+                String lower = item.channelName.toLowerCase(Locale.ROOT);
+                mBlockedAllNames.add(lower);
+                if (item.channelId == null) {
+                    mBlockedNamesWithoutId.add(lower);
+                }
+            }
+        }
     }
 
     /**
@@ -138,8 +177,21 @@ public class BlockedChannelData implements ProfileChangeListener {
             return null;
         }
 
-        // limit 2: the result is never an empty array, even if the name is a lone delimiter
-        String result = name.split("\u00A0|\u2022", 2)[0].trim();
+        int len = name.length();
+        int cut = -1;
+        for (int i = 0; i < len; i++) {
+            char c = name.charAt(i);
+            if (c == '\u00A0' || c == '\u2022') {
+                cut = i;
+                break;
+            }
+        }
+
+        if (cut == -1) {
+            return name.trim();
+        }
+
+        String result = name.substring(0, cut).trim();
         return result.isEmpty() ? name.trim() : result;
     }
 
@@ -191,6 +243,7 @@ public class BlockedChannelData implements ProfileChangeListener {
      */
     public void clear() {
         mChannels.clear();
+        rebuildIndex();
         persistState();
     }
 
@@ -206,7 +259,9 @@ public class BlockedChannelData implements ProfileChangeListener {
         }
         // null
 
+        rebuildIndex();
         restoreOldData(split);
+        rebuildIndex();
     }
 
     private void restoreOldData(String[] split) {

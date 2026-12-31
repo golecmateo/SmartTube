@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
+import android.view.View;
 import android.widget.ImageView.ScaleType;
 import android.widget.TextView;
 import androidx.leanback.widget.ImageCardView;
@@ -13,8 +14,13 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 public class ComplexImageCardView extends ImageCardView {
+    private static final Handler sHandler = new Handler(Looper.getMainLooper());
     private ComplexImageView mComplexImageView;
-    private Handler mHandler;
+    private View mInfoField;
+    private TextView mTitleView;
+    private TextView mContentView;
+    private Runnable mEnableTitleMarquee;
+    private Runnable mEnableContentMarquee;
     private boolean mIsCardTextAutoScrollEnabled;
     private boolean mIsBadgeEnabled;
 
@@ -38,36 +44,59 @@ public class ComplexImageCardView extends ImageCardView {
 
     private void init() {
         mComplexImageView = findViewById(R.id.main_image_wrapper);
-        mHandler = new Handler(Looper.getMainLooper());
+        mInfoField = findViewById(R.id.info_field);
+        mTitleView = findViewById(R.id.title_text);
+        mContentView = findViewById(R.id.content_text);
+        if (mTitleView != null) {
+            mEnableTitleMarquee = () -> ViewUtil.enableMarquee(mTitleView);
+        }
+        if (mContentView != null) {
+            mEnableContentMarquee = () -> ViewUtil.enableMarquee(mContentView);
+        }
+    }
+
+    public void setInfoColors(int backgroundColor, int textColor) {
+        if (mInfoField != null) {
+            mInfoField.setBackgroundColor(backgroundColor);
+        }
+        if (mTitleView != null) {
+            mTitleView.setTextColor(textColor);
+        }
+        if (mContentView != null) {
+            mContentView.setTextColor(textColor);
+        }
     }
 
     private void enableTitleAnimation(boolean enable) {
-        enableTextAnimation(findViewById(R.id.title_text), enable);
+        enableTextAnimation(mTitleView, mEnableTitleMarquee, enable);
     }
 
     private void enableContentAnimation(boolean enable) {
-        enableTextAnimation(findViewById(R.id.content_text), enable);
+        enableTextAnimation(mContentView, mEnableContentMarquee, enable);
     }
 
-    private void enableTextAnimation(TextView view, boolean enable) {
-        if (view == null) {
+    private static void enableTextAnimation(TextView view, Runnable enableMarquee, boolean enable) {
+        if (view == null || enableMarquee == null) {
             return;
         }
 
+        sHandler.removeCallbacks(enableMarquee);
         if (enable) {
-            Runnable enableMarquee = () -> ViewUtil.enableMarquee(view);
-
-            mHandler.postDelayed(enableMarquee, 1_000);
-
-            view.setTag(enableMarquee);
+            sHandler.postDelayed(enableMarquee, 1_000);
         } else {
-            if (view.getTag() instanceof Runnable) {
-                mHandler.removeCallbacks((Runnable) view.getTag());
-                view.setTag(null);
-            }
-
             ViewUtil.disableMarquee(view);
         }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (mEnableTitleMarquee != null) {
+            sHandler.removeCallbacks(mEnableTitleMarquee);
+        }
+        if (mEnableContentMarquee != null) {
+            sHandler.removeCallbacks(mEnableContentMarquee);
+        }
+        super.onDetachedFromWindow();
     }
 
     /**
@@ -133,25 +162,21 @@ public class ComplexImageCardView extends ImageCardView {
     }
 
     public void setTitleLinesNum(int lines) {
-        TextView titleView = findViewById(R.id.title_text);
-
-        if (titleView == null || lines <= 0) {
+        if (mTitleView == null || lines <= 0) {
             return;
         }
 
-        titleView.setMaxLines(lines);
-        titleView.setLines(lines);
+        mTitleView.setMaxLines(lines);
+        mTitleView.setLines(lines);
     }
 
     public void setContentLinesNum(int lines) {
-        TextView contentView = findViewById(R.id.content_text);
-
-        if (contentView == null || lines <= 0) {
+        if (mContentView == null || lines <= 0) {
             return;
         }
 
-        contentView.setMaxLines(lines);
-        contentView.setLines(lines);
+        mContentView.setMaxLines(lines);
+        mContentView.setLines(lines);
     }
 
     public void enableBadge(boolean enabled) {
@@ -163,16 +188,16 @@ public class ComplexImageCardView extends ImageCardView {
     }
 
     public void setTextScrollSpeed(float speed) {
-        ViewUtil.setTextScrollSpeed(findViewById(R.id.title_text), speed);
-        ViewUtil.setTextScrollSpeed(findViewById(R.id.content_text), speed);
+        ViewUtil.setTextScrollSpeed(mTitleView, speed);
+        ViewUtil.setTextScrollSpeed(mContentView, speed);
     }
 
     public void enableTitle(boolean enabled) {
-        ViewUtil.enableView(findViewById(R.id.title_text), enabled);
+        ViewUtil.enableView(mTitleView, enabled);
     }
 
     public void enableContent(boolean enabled) {
-        ViewUtil.enableView(findViewById(R.id.content_text), enabled);
+        ViewUtil.enableView(mContentView, enabled);
     }
 
     /**

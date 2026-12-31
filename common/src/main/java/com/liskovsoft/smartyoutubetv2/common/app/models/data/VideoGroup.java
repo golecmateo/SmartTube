@@ -336,7 +336,8 @@ public class VideoGroup {
             return;
         }
 
-        mVideos = mVideos.subList(index, mVideos.size());
+        // Copy the tail into an independent ArrayList so dropped prefix Video items are not retained by a subList view.
+        mVideos = new ArrayList<>(mVideos.subList(index, mVideos.size()));
     }
 
     /**

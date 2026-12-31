@@ -39,6 +39,11 @@ public class VideoCardPresenter extends LongClickPresenter {
     private int mDefaultTextColor = -1;
     private int mSelectedBackgroundColor = -1;
     private int mSelectedTextColor = -1;
+    private int mBadgeRedColor = -1;
+    private int mBadgeBlackColor = -1;
+    private String mBadgeNewContentText;
+    private String mBadgeLiveText;
+    private String mBadgeShortsText;
     private int mCardPreviewType;
     private int mThumbQuality;
     private int mWidth;
@@ -56,6 +61,11 @@ public class VideoCardPresenter extends LongClickPresenter {
                 ContextCompat.getColor(context, Helpers.getThemeAttr(context, R.attr.cardSelectedBackground));
         mSelectedTextColor =
                 ContextCompat.getColor(context, R.color.card_selected_text_grey);
+        mBadgeRedColor = ContextCompat.getColor(context, R.color.dark_red);
+        mBadgeBlackColor = ContextCompat.getColor(context, R.color.black);
+        mBadgeNewContentText = context.getString(R.string.badge_new_content);
+        mBadgeLiveText = context.getString(R.string.badge_live);
+        mBadgeShortsText = context.getString(R.string.header_shorts).toUpperCase();
 
         mCardPreviewType = getCardPreviewType(context);
         mThumbQuality = getThumbQuality(context);
@@ -100,20 +110,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         // background is temporarily visible during animations.
         // NOTE: has visual bug with rounded corners
         //view.setBackgroundColor(backgroundColor);
-
-        View infoField = view.findViewById(R.id.info_field);
-        if (infoField != null) {
-            infoField.setBackgroundColor(backgroundColor);
-        }
-
-        TextView titleText = view.findViewById(R.id.title_text);
-        if (titleText != null) {
-            titleText.setTextColor(textColor);
-        }
-        TextView contentText = view.findViewById(R.id.content_text);
-        if (contentText != null) {
-            contentText.setTextColor(textColor);
-        }
+        view.setInfoColors(backgroundColor, textColor);
     }
 
     @Override
@@ -130,13 +127,13 @@ public class VideoCardPresenter extends LongClickPresenter {
         // Count progress that very close to zero. E.g. when user closed video immediately.
         cardView.setProgress(video.percentWatched > 0 && video.percentWatched < 1 ? 1 : Math.round(video.percentWatched));
         cardView.setBadgeText(
-                video.hasNewContent ? context.getString(R.string.badge_new_content) :
-                video.isLive ? context.getString(R.string.badge_live) :
-                video.isShorts ? context.getString(R.string.header_shorts).toUpperCase() :
+                video.hasNewContent ? mBadgeNewContentText :
+                video.isLive ? mBadgeLiveText :
+                video.isShorts ? mBadgeShortsText :
                 video.badge
         );
         cardView.setBadgeColor(video.hasNewContent || video.isLive || video.isUpcoming ?
-                ContextCompat.getColor(context, R.color.dark_red) : ContextCompat.getColor(context, R.color.black));
+                mBadgeRedColor : mBadgeBlackColor);
 
         if (mCardPreviewType != MainUIData.CARD_PREVIEW_DISABLED) {
             cardView.setPreview(video);

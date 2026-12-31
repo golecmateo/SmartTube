@@ -4,9 +4,9 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.os.Build.VERSION;
+import android.util.SparseBooleanArray;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.collection.ArraySet;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.Priority;
 import com.bumptech.glide.RequestBuilder;
@@ -28,7 +28,6 @@ import io.reactivex.Observable;
 import io.reactivex.disposables.Disposable;
 
 import java.io.File;
-import java.util.Set;
 
 public class StoryboardManager {
     private static final String TAG = StoryboardManager.class.getSimpleName();
@@ -44,7 +43,7 @@ public class StoryboardManager {
     private Disposable mFormatAction;
     private long[] mSeekPositions;
     private int mCurrentImgNum = -1;
-    private final Set<Integer> mCachedImageNums = new ArraySet<>();
+    private final SparseBooleanArray mCachedImageNums = new SparseBooleanArray();
     private int mSeekDirection = DIRECTION_RIGHT;
 
     public interface Callback {
@@ -209,7 +208,7 @@ public class StoryboardManager {
 
         if (mCurrentImgNum != groupNum) {
             mSeekDirection = mCurrentImgNum < groupNum ? DIRECTION_RIGHT : DIRECTION_LEFT;
-            mCachedImageNums.add(groupNum);
+            mCachedImageNums.put(groupNum, true);
             mCurrentImgNum = groupNum;
 
             preloadNextImage();
@@ -228,13 +227,13 @@ public class StoryboardManager {
     }
 
     private void preloadImage(int imgNum) {
-        if (imgNum < 0 || (long) imgNum * mStoryboard.getGroupDurationMS() >= mLengthMs || mCachedImageNums.contains(imgNum)) {
+        if (imgNum < 0 || (long) imgNum * mStoryboard.getGroupDurationMS() >= mLengthMs || mCachedImageNums.get(imgNum)) {
             return;
         }
 
         Log.d(TAG, "Preloading storyboard image #%s", imgNum);
 
-        mCachedImageNums.add(imgNum);
+        mCachedImageNums.put(imgNum, true);
 
         String link = mStoryboard.getGroupUrl(imgNum);
 

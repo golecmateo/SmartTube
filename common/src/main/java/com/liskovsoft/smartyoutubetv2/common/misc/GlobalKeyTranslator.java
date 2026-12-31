@@ -1,12 +1,12 @@
 package com.liskovsoft.smartyoutubetv2.common.misc;
 
 import android.content.Context;
+import android.util.SparseArray;
+import android.util.SparseIntArray;
 import android.view.KeyEvent;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
-
-import java.util.Map;
 
 public class GlobalKeyTranslator extends KeyTranslator {
     private final Context mContext;
@@ -17,7 +17,7 @@ public class GlobalKeyTranslator extends KeyTranslator {
 
     @Override
     protected void initKeyMapping() {
-        Map<Integer, Integer> globalKeyMapping = getKeyMapping();
+        SparseIntArray globalKeyMapping = getKeyMapping();
 
         // Fix rare situations with some remotes. E.g. Shield.
         // NOTE: 'sendKey' won't work with Android 13
@@ -39,7 +39,7 @@ public class GlobalKeyTranslator extends KeyTranslator {
         if (!getPlaybackPresenter().isInPipMode()) {
             globalKeyMapping.put(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_DPAD_CENTER);
         } else {
-            globalKeyMapping.remove(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+            globalKeyMapping.delete(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
         }
 
         // 4pda users have an issues with btn remapping
@@ -57,7 +57,7 @@ public class GlobalKeyTranslator extends KeyTranslator {
     private void addSearchAction() {
         Runnable searchAction = () -> getSearchPresenter().startSearch(null);
 
-        Map<Integer, Runnable> actionMapping = getActionMapping();
+        SparseArray<Runnable> actionMapping = getActionMapping();
 
         actionMapping.put(KeyEvent.KEYCODE_AT, searchAction);
 

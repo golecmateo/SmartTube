@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.playback.other;
 import android.content.Context;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.util.SparseArray;
 import android.view.KeyEvent;
 import android.view.View;
 import androidx.annotation.NonNull;
@@ -55,8 +56,6 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.VideoStatsAction;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.VideoZoomAction;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -83,7 +82,7 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
     private final PlaybackControlsRow.SkipNextAction mSkipNextAction;
     private final PlaybackControlsRow.FastForwardAction mFastForwardAction;
     private final PlaybackControlsRow.RewindAction mRewindAction;
-    private final Map<Integer, Action> mActions = new HashMap<>();
+    private final SparseArray<Action> mActions = new SparseArray<>(26);
     private final OnActionClickedListener mActionListener;
     private final PlayerTweaksData mPlayerTweaksData;
     private final GeneralData mGeneralData;
@@ -397,7 +396,7 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
         } else if (action == mFastForwardAction) {
             fastForward();
             handled = true;
-        } else if (mActions.containsKey((int) action.getId())) {
+        } else if (mActions.indexOfKey((int) action.getId()) >= 0) {
             mActionListener.onAction((int) action.getId(), getActionIndex(action));
             handled = true;
         }
@@ -424,7 +423,7 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
 
         boolean handled = false;
 
-        if (mActions.containsKey((int) action.getId())) {
+        if (mActions.indexOfKey((int) action.getId()) >= 0) {
             mActionListener.onLongAction((int) action.getId(), getActionIndex(action));
             handled = true;
         }

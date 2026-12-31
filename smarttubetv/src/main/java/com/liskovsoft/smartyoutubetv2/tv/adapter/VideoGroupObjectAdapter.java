@@ -132,12 +132,9 @@ public class VideoGroupObjectAdapter extends ObjectAdapter {
      */
     public int indexOf(Video item) {
         // Compare by reference. Because there may be multiple same videos.
-        int index = -1;
-
-        for (Video video : mVideoItems) {
-            index++;
-            if (video == item) {
-                return index;
+        for (int i = 0, size = mVideoItems.size(); i < size; i++) {
+            if (mVideoItems.get(i) == item) {
+                return i;
             }
         }
 
@@ -149,12 +146,9 @@ public class VideoGroupObjectAdapter extends ObjectAdapter {
      * UI may consists of multiple rows with same video or even multiple videos in the same row.
      */
     public int indexOfAlt(Video item) {
-        int index = -1;
-
-        for (Video video : mVideoItems) {
-            index++;
-            if (video.equals(item)) {
-                return index;
+        for (int i = 0, size = mVideoItems.size(); i < size; i++) {
+            if (mVideoItems.get(i).equals(item)) {
+                return i;
             }
         }
 
@@ -180,7 +174,7 @@ public class VideoGroupObjectAdapter extends ObjectAdapter {
             while (true) { // remove all occurrences of the same element (if present)
                 int index = mVideoItems.indexOf(video);
                 if (index != -1) {
-                    mVideoItems.remove(video);
+                    mVideoItems.remove(index);
                     notifyItemRangeRemoved(index, 1);
                     removeFromGroup(video);
                 } else {

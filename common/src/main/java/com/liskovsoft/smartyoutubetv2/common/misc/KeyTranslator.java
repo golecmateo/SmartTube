@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.misc;
 
+import android.util.SparseArray;
+import android.util.SparseIntArray;
 import android.view.KeyEvent;
 
 import com.liskovsoft.sharedutils.mylogger.Log;
@@ -8,13 +10,11 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
-import java.util.HashMap;
-import java.util.Map;
-
 public abstract class KeyTranslator {
     private static final String TAG = KeyTranslator.class.getSimpleName();
-    private final Map<Integer, Integer> mKeyMapping = new HashMap<>();
-    private final Map<Integer, Runnable> mActionMapping = new HashMap<>();
+    private static final int NO_KEY = -1;
+    private final SparseIntArray mKeyMapping = new SparseIntArray();
+    private final SparseArray<Runnable> mActionMapping = new SparseArray<>();
     private boolean mIsChecked;
 
     /**
@@ -22,8 +22,9 @@ public abstract class KeyTranslator {
      */
     public final boolean translateOld(KeyEvent event) {
         boolean handled = false;
+        int keyCode = event.getKeyCode();
 
-        Runnable action = mActionMapping.get(event.getKeyCode());
+        Runnable action = mActionMapping.get(keyCode);
         if (action != null && checkEvent(event)) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 action.run();
@@ -32,7 +33,7 @@ public abstract class KeyTranslator {
         }
 
         if (!handled) {
-            Integer newKeyCode = mKeyMapping.get(event.getKeyCode());
+            int newKeyCode = mKeyMapping.get(keyCode, NO_KEY);
             KeyEvent newKeyEvent = translate(event, newKeyCode);
             if (newKeyEvent != event && checkEvent(event)) {
                 RxHelper.runAsync(() -> Utils.sendKey(newKeyEvent));
@@ -44,7 +45,8 @@ public abstract class KeyTranslator {
     }
 
     public final KeyEvent translate(KeyEvent event) {
-        Runnable action = mActionMapping.get(event.getKeyCode());
+        int keyCode = event.getKeyCode();
+        Runnable action = mActionMapping.get(keyCode);
         if (action != null && checkEvent(event)) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 action.run();
@@ -52,7 +54,7 @@ public abstract class KeyTranslator {
             return null; // handled
         }
 
-        Integer newKeyCode = mKeyMapping.get(event.getKeyCode());
+        int newKeyCode = mKeyMapping.get(keyCode, NO_KEY);
         KeyEvent newKeyEvent = translate(event, newKeyCode);
         if (newKeyEvent != event && checkEvent(event)) {
             return newKeyEvent;
@@ -61,8 +63,8 @@ public abstract class KeyTranslator {
         return event;
     }
 
-    private KeyEvent translate(KeyEvent origin, Integer newKeyCode) {
-        if (newKeyCode == null) {
+    private KeyEvent translate(KeyEvent origin, int newKeyCode) {
+        if (newKeyCode == NO_KEY) {
             return origin;
         }
 
@@ -102,11 +104,11 @@ public abstract class KeyTranslator {
     protected abstract void initKeyMapping();
     protected abstract void initActionMapping();
 
-    protected Map<Integer, Integer> getKeyMapping() {
+    protected SparseIntArray getKeyMapping() {
         return mKeyMapping;
     }
 
-    protected Map<Integer, Runnable> getActionMapping() {
+    protected SparseArray<Runnable> getActionMapping() {
         return mActionMapping;
     }
 

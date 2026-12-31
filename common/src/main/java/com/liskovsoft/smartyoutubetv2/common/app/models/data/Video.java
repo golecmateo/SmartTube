@@ -39,6 +39,8 @@ public final class Video {
     // Newer home/recommended tiles: "Author \u00A0 840K \u00A0 2mo ago" (NBSP separated, no bullet)
     // (e.g. "Dave's Garage \u00A0 840K \u00A0 2mo ago")
     private static final String NBSP_TEXT_DELIM = "\u00A0";
+    private static final String TERTIARY_LIVE_MARK = TERTIARY_TEXT_DELIM + " LIVE";
+    private static final String NBSP_LIVE_MARK = NBSP_TEXT_DELIM + " LIVE";
     public static final long MAX_LIVE_DURATION_MS = 24 * 60 * 60 * 1_000;
     public static final float MIN_WATCHED_PERCENT = 10; // min value for immediately closed videos
     private static final int MAX_AUTHOR_LENGTH_CHARS = 20;
@@ -249,6 +251,10 @@ public final class Video {
      */
     @Override
     public boolean equals(@Nullable Object obj) {
+        if (this == obj) {
+            return true;
+        }
+
         if (obj instanceof Video) {
             Video video = (Video) obj;
 
@@ -263,9 +269,27 @@ public final class Video {
      */
     @Override
     public int hashCode() {
-        // NOTE: With full hash code won't jump to last known position
-        int hashCode = Helpers.hashCodeAny(videoId, playlistId, reloadPageKey, playlistParams, channelId, sectionId, channelGroupId, mediaItem);
-        return hashCode != -1 ? hashCode : super.hashCode();
+        // NOTE: With full hash code won't jump to last known position.
+        // Matches Helpers.hashCodeAny(videoId, playlistId, reloadPageKey, playlistParams, channelId, sectionId, channelGroupId, mediaItem)
+        // without allocating a varargs Object[] or boxing sectionId.
+        int itemHash = -1;
+        if (videoId != null) itemHash = videoId.hashCode();
+        if (itemHash == -1 && playlistId != null) itemHash = playlistId.hashCode();
+        if (itemHash == -1 && reloadPageKey != null) itemHash = reloadPageKey.hashCode();
+        if (itemHash == -1 && playlistParams != null) itemHash = playlistParams.hashCode();
+        if (itemHash == -1 && channelId != null) itemHash = channelId.hashCode();
+        if (itemHash == -1 && sectionId != -1) itemHash = sectionId;
+        if (itemHash == -1 && channelGroupId != null) itemHash = channelGroupId.hashCode();
+        if (itemHash == -1 && mediaItem != null) itemHash = mediaItem.hashCode();
+
+        if (itemHash != -1) {
+            int hash = -31 + itemHash;
+            if (hash != -1) {
+                return Math.abs(hash);
+            }
+        }
+
+        return super.hashCode();
     }
 
     public static void printDebugInfo(Context context, Video item) {
@@ -349,40 +373,68 @@ public final class Video {
 
     private String extractAuthor(String secondTitle) {
         String result = secondTitle;
-        String delim = getDelim(secondTitle);
+        char delim = getDelimChar(secondTitle);
 
-        if (delim != null) {
-            secondTitle = secondTitle.replace(delim + " LIVE", ""); // remove special marks
-            String[] split = secondTitle.split(delim);
+        if (delim != 0) {
+            String liveMark = delim == '\u2022' ? TERTIARY_LIVE_MARK : NBSP_LIVE_MARK;
+            if (secondTitle.contains(liveMark)) {
+                secondTitle = secondTitle.replace(liveMark, ""); // remove special marks
+            }
 
-            if (split.length <= 1) {
-                result = secondTitle;
+            // Trim trailing delimiters to match String.split(delim) trailing-empty stripping
+            int end = secondTitle.length();
+            while (end > 0 && secondTitle.charAt(end - 1) == delim) {
+                end--;
+            }
+
+            int p0 = secondTitle.indexOf(delim);
+            if (p0 == -1 || p0 >= end) {
+                result = end == secondTitle.length() ? secondTitle : secondTitle.substring(0, end);
             } else {
+                int p1 = secondTitle.indexOf(delim, p0 + 1);
+                int p2 = (p1 != -1 && p1 < end) ? secondTitle.indexOf(delim, p1 + 1) : -1;
+                boolean fourOrMore = p2 != -1 && p2 < end;
                 // First part may be a special label (4K, Stream, New etc)
-                // Two cases to detect label: 1) Description is long (4 items); 2) First item of info is too short (2 letters)
-                //result = split.length < 4 && split[0].trim().length() > 2 ? split[0] : split[1];
-                result = split.length < 4 ? split[0] : split[1];
+                result = fourOrMore ? secondTitle.substring(p0 + 1, p1) : secondTitle.substring(0, p0);
             }
         }
 
         // Skip subtitles starting with number of views (e.g. 1.4M views). Usually found in channel uploads.
-        return !TextUtils.isEmpty(result) && (!belongsToChannelUploads() || !Helpers.isNumeric(result.substring(0, 1))) ? result.trim() : null;
+        return !TextUtils.isEmpty(result) && (!belongsToChannelUploads() || !isAsciiDigit(result.charAt(0))) ? result.trim() : null;
     }
 
-    private String getDelim(String secondTitle) {
+    private static char getDelimChar(String secondTitle) {
         if (secondTitle == null) {
-            return null;
+            return 0;
         }
 
-        String result = null;
-
-        if (secondTitle.indexOf(TERTIARY_TEXT_DELIM) > 0) {
-            result = TERTIARY_TEXT_DELIM;
-        } else if (secondTitle.indexOf(NBSP_TEXT_DELIM) > 0) {
-            result = NBSP_TEXT_DELIM;
+        if (secondTitle.indexOf('\u2022') > 0) {
+            return '\u2022';
+        }
+        if (secondTitle.indexOf('\u00A0') > 0) {
+            return '\u00A0';
         }
 
-        return result;
+        return 0;
+    }
+
+    private static boolean isAsciiDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    private static boolean hasWordChars(String s) {
+        if (s == null) {
+            return false;
+        }
+
+        for (int i = 0, len = s.length(); i < len; i++) {
+            char c = s.charAt(i);
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || (c > 127 && Character.isLetter(c))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static List<Video> findVideosByAuthor(VideoGroup group, String author) {
@@ -578,7 +630,7 @@ public final class Video {
 
     public boolean isMix() {
         // NOTE: don't check for 'mediaItem != null'. some objects are lightweight
-        return !isLive && !isLiveEnd && Helpers.hasWords(badge) &&
+        return !isLive && !isLiveEnd && hasWordChars(badge) &&
                 (durationMs <= 0 || isSynced) && (hasPlaylist() || hasChannel() || hasNestedItems());
     }
 

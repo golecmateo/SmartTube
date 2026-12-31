@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.autoframerate.internal;
 import android.content.Context;
 import android.os.Build;
 import android.os.Build.VERSION;
+import android.util.SparseArray;
 import android.view.Window;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.autoframerate.internal.DisplayHolder.Mode;
@@ -11,8 +12,6 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 
 // Source: https://developer.amazon.com/docs/fire-tv/4k-apis-for-hdmi-mode-switch.html#amazonextension
@@ -22,6 +21,8 @@ public class DisplaySyncHelper implements UhdHelperListener {
     private static final int STATE_ORIGINAL = 1;
     private static final int HD = 1200;
     private static final int FHD = 1900;
+    private static final SparseArray<int[]> SINGLE_RATE_MAPPING = createSingleRateMapping();
+    private static final SparseArray<int[]> DOUBLE_RATE_MAPPING = createDoubleRateMapping();
     protected Context mContext;
     private boolean mDisplaySyncInProgress = false;
     private UhdHelper mUhdHelper;
@@ -179,9 +180,7 @@ public class DisplaySyncHelper implements UhdHelperListener {
     }
 
     private Mode findCloserMode(List<Mode> modes, float videoFramerate) {
-        HashMap<Integer, int[]> relatedRates;
-
-        relatedRates = getRateMapping();
+        SparseArray<int[]> relatedRates = getRateMapping();
 
         int myRate = (int) (videoFramerate * 100.0F);
 
@@ -189,22 +188,18 @@ public class DisplaySyncHelper implements UhdHelperListener {
             myRate = 2397;
         }
 
-        if (relatedRates.containsKey(myRate)) {
-            HashMap<Integer, Mode> rateAndMode = new HashMap<>();
-            Iterator modeIterator = modes.iterator();
-
-            while (modeIterator.hasNext()) {
-                Mode mode = (Mode) modeIterator.next();
+        int[] rates = relatedRates.get(myRate);
+        if (rates != null) {
+            SparseArray<Mode> rateAndMode = new SparseArray<>(modes.size());
+            for (int i = 0, size = modes.size(); i < size; i++) {
+                Mode mode = modes.get(i);
                 rateAndMode.put((int) (mode.getRefreshRate() * 100.0F), mode);
             }
 
-            int[] rates = relatedRates.get(myRate);
-            int ratesLen = rates.length;
-
-            for (int i = 0; i < ratesLen; ++i) {
-                int newRate = rates[i];
-                if (rateAndMode.containsKey(newRate)) {
-                    return rateAndMode.get(newRate);
+            for (int i = 0, ratesLen = rates.length; i < ratesLen; ++i) {
+                Mode matched = rateAndMode.get(rates[i]);
+                if (matched != null) {
+                    return matched;
                 }
             }
         }
@@ -212,14 +207,12 @@ public class DisplaySyncHelper implements UhdHelperListener {
         return null;
     }
 
-    private HashMap<Integer, int[]> getRateMapping() {
-        HashMap<Integer, int[]> rateMapping = mIsDoubleRefreshRateEnabled ? getDoubleRateMapping() : getSingleRateMapping();
-        //return apply24RateSkip(rateMapping);
-        return rateMapping;
+    private SparseArray<int[]> getRateMapping() {
+        return mIsDoubleRefreshRateEnabled ? DOUBLE_RATE_MAPPING : SINGLE_RATE_MAPPING;
     }
 
-    private HashMap<Integer, int[]> getSingleRateMapping() {
-        HashMap<Integer, int[]> relatedRates = new HashMap<>();
+    private static SparseArray<int[]> createSingleRateMapping() {
+        SparseArray<int[]> relatedRates = new SparseArray<>(9);
         relatedRates.put(1500, new int[]{3000, 6000});
         relatedRates.put(2397, new int[]{2397, 2400, 3000, 6000});
         relatedRates.put(2400, new int[]{2400, 3000, 6000});
@@ -236,8 +229,8 @@ public class DisplaySyncHelper implements UhdHelperListener {
      * ExoPlayer reports wrong for 60 and 30 fps formats.<br/>
      * Do workarounds: 60 => 59.94, 30 => 59.94
      */
-    private HashMap<Integer, int[]> getDoubleRateMapping() {
-        HashMap<Integer, int[]> relatedRates = new HashMap<>();
+    private static SparseArray<int[]> createDoubleRateMapping() {
+        SparseArray<int[]> relatedRates = new SparseArray<>(10);
         relatedRates.put(1500, new int[]{6000, 3000});
         relatedRates.put(2397, new int[]{4794, 4800, 2397, 2400});
         relatedRates.put(2400, new int[]{4800, 2400});
@@ -249,16 +242,6 @@ public class DisplaySyncHelper implements UhdHelperListener {
         relatedRates.put(5994, new int[]{5994, 6000, 2997, 3000});
         relatedRates.put(6000, new int[]{6000, 3000});
         return relatedRates;
-    }
-
-    private HashMap<Integer, int[]> apply24RateSkip(HashMap<Integer, int[]> rateMapping) {
-        if (mIsSkip24RateEnabled) {
-            rateMapping.remove(2397);
-            rateMapping.remove(2400);
-            rateMapping.remove(2497);
-        }
-
-        return rateMapping;
     }
 
     /**
