@@ -46,6 +46,7 @@ import com.google.android.exoplayer2.util.Assertions;
 import com.google.android.exoplayer2.util.Log;
 import com.google.android.exoplayer2.util.MimeTypes;
 import com.google.android.exoplayer2.util.NalUnitUtil;
+import com.google.android.exoplayer2.util.QuartzTelemetryRing;
 import com.google.android.exoplayer2.util.TimedValueQueue;
 import com.google.android.exoplayer2.util.TraceUtil;
 import com.google.android.exoplayer2.util.Util;
@@ -315,6 +316,10 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
   private float rendererOperatingRate;
   @Nullable private MediaCodec codec;
   @Nullable private C2AsyncAudioCallback asyncAudioCallback;
+  @Nullable private AsyncCodecBufferEnqueuer asyncInputEnqueuer;
+  @Nullable private ByteBuffer[] cachedOmxInputBuffers;
+  private boolean asyncModeIsVideo;
+  private long asyncVideoInputPendingSinceMs;
   @Nullable private Format codecFormat;
   private float codecOperatingRate;
   @Nullable private ArrayDeque<MediaCodecInfo> availableCodecInfos;
@@ -628,10 +633,17 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     largestQueuedPresentationTimeUs = C.TIME_UNSET;
     lastBufferInStreamPresentationTimeUs = C.TIME_UNSET;
     try {
+      if (asyncInputEnqueuer != null) {
+        asyncInputEnqueuer.shutdown();
+        asyncInputEnqueuer = null;
+      }
       if (asyncAudioCallback != null) {
         asyncAudioCallback.shutdown();
         asyncAudioCallback = null;
       }
+      cachedOmxInputBuffers = null;
+      asyncModeIsVideo = false;
+      asyncVideoInputPendingSinceMs = 0L;
       if (codec != null) {
         decoderCounters.decoderReleaseCount++;
         try {
@@ -687,6 +699,20 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
       long drainStartTimeMs = SystemClock.elapsedRealtime();
       TraceUtil.beginSection("drainAndFeed");
       try {
+        if (asyncInputEnqueuer != null) {
+          asyncInputEnqueuer.maybeThrowException();
+        }
+        if (asyncModeIsVideo
+            && asyncAudioCallback != null
+            && asyncAudioCallback.isStalledSince(
+                asyncVideoInputPendingSinceMs, SystemClock.elapsedRealtime())) {
+          Log.w(TAG, "Async video codec stalled (>1.5s), blacklisting & reverting to sync: " + codecName);
+          C2AsyncAudioCallback.blacklistAsyncVideoCodec(codecName);
+          QuartzTelemetryRing.getInstance().setAsyncVideoActive(false);
+          releaseCodec();
+          maybeInitCodec();
+          return;
+        }
         while (drainOutputBuffer(positionUs, elapsedRealtimeUs) && shouldContinueDrainingOutput()) {}
         while (!shouldSkipFeedInputBuffer() && feedInputBuffer() && shouldContinueFeeding(drainStartTimeMs)) {}
       } catch (IllegalStateException e) {
@@ -832,11 +858,15 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
       return true;
     }
 
+    if (asyncInputEnqueuer != null) {
+      asyncInputEnqueuer.flush();
+    }
     if (asyncAudioCallback != null) {
       asyncAudioCallback.flush(codec);
     } else {
       codec.flush();
     }
+    asyncVideoInputPendingSinceMs = 0L;
     resetInputBuffer();
     resetOutputBuffer();
     codecHotswapDeadlineMs = C.TIME_UNSET;
@@ -942,6 +972,19 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
       throws DecoderQueryException {
     List<MediaCodecInfo> codecInfos =
         getDecoderInfos(mediaCodecSelector, inputFormat, mediaCryptoRequiresSecureDecoder);
+    if (codecInfos.isEmpty()) {
+      // Media3 fallback: if device lacks hardware Dolby Vision decoder, fall back seamlessly
+      // to base-layer HEVC (Profile 8/4), AV1 (Profile 10 dav1), or H.264 (Profile 9).
+      @Nullable String altMime = MediaCodecUtil.getAlternativeCodecMimeType(inputFormat);
+      if (altMime != null) {
+        codecInfos =
+            mediaCodecSelector.getDecoderInfos(
+                altMime, mediaCryptoRequiresSecureDecoder, /* requiresTunnelingDecoder= */ false);
+        if (!codecInfos.isEmpty()) {
+          Log.w(TAG, "Falling back from " + inputFormat.sampleMimeType + " to " + altMime);
+        }
+      }
+    }
     if (codecInfos.isEmpty() && mediaCryptoRequiresSecureDecoder) {
       // The drm session indicates that a secure decoder is required, but the device does not
       // have one. Assuming that supportsFormat indicated support for the media being played, we
@@ -976,20 +1019,27 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
       codecOperatingRate = CODEC_OPERATING_RATE_UNSET;
     }
     C2AsyncAudioCallback pendingAsyncCallback = null;
+    AsyncCodecBufferEnqueuer pendingAsyncEnqueuer = null;
+    boolean pendingAsyncIsVideo = false;
     try {
       codecInitializingTimestamp = SystemClock.elapsedRealtime();
       TraceUtil.beginSection("createCodec:" + codecName);
       codec = MediaCodec.createByCodecName(codecName);
       TraceUtil.endSection();
-      if (Util.SDK_INT >= 29 && shouldUseAsyncC2AudioCallback(codecInfo)) {
+      boolean useAsyncAudio = Util.SDK_INT >= 29 && shouldUseAsyncC2AudioCallback(codecInfo);
+      boolean useAsyncVideo = !useAsyncAudio && Util.SDK_INT >= 29 && shouldUseAsyncC2VideoCallback(codecInfo);
+      if (useAsyncAudio || useAsyncVideo) {
         try {
-          pendingAsyncCallback = new C2AsyncAudioCallback();
+          pendingAsyncCallback = new C2AsyncAudioCallback(
+              useAsyncVideo ? "QuartzC2VidCb" : "C2AudioAsyncCb");
           pendingAsyncCallback.attach(codec);
+          pendingAsyncIsVideo = useAsyncVideo;
         } catch (Throwable t) {
           if (pendingAsyncCallback != null) {
             pendingAsyncCallback.shutdown();
             pendingAsyncCallback = null;
           }
+          pendingAsyncIsVideo = false;
         }
       }
       TraceUtil.beginSection("configureCodec");
@@ -998,9 +1048,16 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
       TraceUtil.beginSection("startCodec");
       codec.start();
       TraceUtil.endSection();
+      if (pendingAsyncCallback != null && Util.SDK_INT >= 23) {
+        pendingAsyncEnqueuer = new AsyncCodecBufferEnqueuer(
+            codec, pendingAsyncIsVideo ? "QuartzVidEnq" : "QuartzAudEnq");
+      }
       codecInitializedTimestamp = SystemClock.elapsedRealtime();
       getCodecBuffers(codec);
     } catch (Exception e) {
+      if (pendingAsyncEnqueuer != null) {
+        pendingAsyncEnqueuer.shutdown();
+      }
       if (pendingAsyncCallback != null) {
         pendingAsyncCallback.shutdown();
       }
@@ -1013,6 +1070,29 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
 
     this.codec = codec;
     this.asyncAudioCallback = pendingAsyncCallback;
+    this.asyncInputEnqueuer = pendingAsyncEnqueuer;
+    this.asyncModeIsVideo = pendingAsyncIsVideo;
+    this.asyncVideoInputPendingSinceMs = 0L;
+    if (pendingAsyncIsVideo) {
+      QuartzTelemetryRing.getInstance().setAsyncVideoActive(true);
+    }
+    // Zero-JNI input buffer caching strictly for synchronous OMX.* decoders (never c2.* or async!).
+    // Eliminates 60 JNI NewDirectByteBuffer allocations & mBufferLock acquisitions/sec at 60 fps.
+    this.cachedOmxInputBuffers = null;
+    if (pendingAsyncCallback == null
+        && Util.SDK_INT >= 21
+        && codecName != null
+        && codecName.startsWith("OMX.")) {
+      try {
+        @SuppressWarnings("deprecation")
+        ByteBuffer[] omxInputs = codec.getInputBuffers();
+        if (omxInputs != null && omxInputs.length > 0) {
+          this.cachedOmxInputBuffers = omxInputs;
+        }
+      } catch (Throwable ignored) {
+        this.cachedOmxInputBuffers = null;
+      }
+    }
     this.codecInfo = codecInfo;
     this.codecOperatingRate = codecOperatingRate;
     codecFormat = inputFormat;
@@ -1070,11 +1150,30 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
   }
 
   private ByteBuffer getInputBuffer(int inputIndex) {
+    if (cachedOmxInputBuffers != null
+        && inputIndex >= 0
+        && inputIndex < cachedOmxInputBuffers.length) {
+      ByteBuffer cached = cachedOmxInputBuffers[inputIndex];
+      if (cached != null && !cached.isReadOnly()) {
+        QuartzTelemetryRing.getInstance().recordOmxCachedInputHit();
+        return cached;
+      }
+    }
     if (Util.SDK_INT >= 21) {
       return codec.getInputBuffer(inputIndex);
     } else {
       return inputBuffers[inputIndex];
     }
+  }
+
+  /** Subclasses may opt into watchdog-gated API 29+ c2.* async video decoding. */
+  protected boolean shouldUseAsyncC2VideoCallback(MediaCodecInfo codecInfo) {
+    return false;
+  }
+
+  /** Subclasses may shed strictly disposable non-reference input frames before queueInputBuffer. */
+  protected boolean shouldShedInputBuffer(DecoderInputBuffer inputBuffer) {
+    return false;
   }
 
   private ByteBuffer getOutputBuffer(int outputIndex) {
@@ -1283,6 +1382,11 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
           Math.max(largestQueuedPresentationTimeUs, presentationTimeUs);
 
       buffer.flip();
+      if (!bufferEncrypted && shouldShedInputBuffer(buffer)) {
+        buffer.clear();
+        QuartzTelemetryRing.getInstance().recordNonRefFrameShed();
+        return true;
+      }
       onQueueInputBuffer(buffer);
 
       if (bufferEncrypted) {
@@ -1299,7 +1403,14 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
                                 ", bufferSize = " + buffer.data.limit() +
                                 ", presentationTimeUs = " + presentationTimeUs);
         }
-        codec.queueInputBuffer(inputIndex, 0, buffer.data.limit(), presentationTimeUs, 0);
+        if (asyncInputEnqueuer != null) {
+          asyncInputEnqueuer.queueInputBuffer(inputIndex, 0, buffer.data.limit(), presentationTimeUs, 0);
+        } else {
+          codec.queueInputBuffer(inputIndex, 0, buffer.data.limit(), presentationTimeUs, 0);
+        }
+      }
+      if (asyncModeIsVideo && asyncVideoInputPendingSinceMs == 0L) {
+        asyncVideoInputPendingSinceMs = SystemClock.elapsedRealtime();
       }
       resetInputBuffer();
       codecReceivedBuffers = true;

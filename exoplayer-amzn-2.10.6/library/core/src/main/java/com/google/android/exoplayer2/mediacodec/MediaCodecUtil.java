@@ -24,9 +24,12 @@ import androidx.annotation.Nullable;
 import android.text.TextUtils;
 import android.util.Pair;
 import android.util.SparseIntArray;
+import com.google.android.exoplayer2.C;
+import com.google.android.exoplayer2.Format;
 import com.google.android.exoplayer2.util.Log;
 import com.google.android.exoplayer2.util.MimeTypes;
 import com.google.android.exoplayer2.util.Util;
+import com.google.android.exoplayer2.video.ColorInfo;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -76,6 +79,21 @@ public final class MediaCodecUtil {
   private static final Map<String, Integer> DOLBY_VISION_STRING_TO_LEVEL;
   private static final String CODEC_ID_DVHE = "dvhe";
   private static final String CODEC_ID_DVH1 = "dvh1";
+  private static final String CODEC_ID_DVAV = "dvav";
+  private static final String CODEC_ID_DVA1 = "dva1";
+  private static final String CODEC_ID_DAV1 = "dav1";
+  // AV1 (Media3 backport — explicit constants keep compileSdk compatibility across API levels).
+  private static final String CODEC_ID_AV01 = "av01";
+  public static final int AV1_PROFILE_MAIN_8 = 0x1;
+  public static final int AV1_PROFILE_MAIN_10 = 0x2;
+  public static final int AV1_PROFILE_MAIN_10_HDR10 = 0x1000;
+  public static final int AV1_PROFILE_MAIN_10_HDR10_PLUS = 0x2000;
+  public static final int DOLBY_VISION_PROFILE_DAV1 = 0x400; // Profile 10 (AV1-based DV)
+  public static final int DOLBY_VISION_LEVEL_UHD120 = 0x200; // Level 10
+  public static final int DOLBY_VISION_LEVEL_8K30 = 0x400;   // Level 11
+  public static final int DOLBY_VISION_LEVEL_8K60 = 0x800;   // Level 12
+  public static final int DOLBY_VISION_LEVEL_8K120 = 0x1000; // Level 13
+  private static final SparseIntArray AV1_LEVEL_NUMBER_TO_CONST;
   // MP4A AAC.
   private static final SparseIntArray MP4A_AUDIO_OBJECT_TYPE_TO_PROFILE;
   private static final String CODEC_ID_MP4A = "mp4a";
@@ -211,11 +229,27 @@ public final class MediaCodecUtil {
    */
   @Nullable
   public static Pair<Integer, Integer> getCodecProfileAndLevel(@Nullable String codec) {
+    return getCodecProfileAndLevel(codec, /* colorInfo= */ null);
+  }
+
+  /**
+   * Media3 backport: resolves codec profile & level using both RFC 6381 codec string and
+   * {@link Format#colorInfo} (required for AV1 HDR10 / HDR10+ 10-bit profile disambiguation).
+   */
+  @Nullable
+  public static Pair<Integer, Integer> getCodecProfileAndLevel(@Nullable Format format) {
+    if (format == null) {
+      return null;
+    }
+    return getCodecProfileAndLevel(format.codecs, format.colorInfo);
+  }
+
+  @Nullable
+  public static Pair<Integer, Integer> getCodecProfileAndLevel(
+      @Nullable String codec, @Nullable ColorInfo colorInfo) {
     if (codec == null) {
       return null;
     }
-    // TODO: Check codec profile/level for AV1 once targeting Android Q and [Internal: b/128552878]
-    // has been fixed.
     String[] parts = codec.split("\\.");
     switch (parts[0]) {
       case CODEC_ID_AVC1:
@@ -226,12 +260,47 @@ public final class MediaCodecUtil {
         return getHevcProfileAndLevel(codec, parts);
       case CODEC_ID_DVHE:
       case CODEC_ID_DVH1:
+      case CODEC_ID_DVAV:
+      case CODEC_ID_DVA1:
+      case CODEC_ID_DAV1:
         return getDolbyVisionProfileAndLevel(codec, parts);
+      case CODEC_ID_AV01:
+        return getAv1ProfileAndLevel(codec, parts, colorInfo);
       case CODEC_ID_MP4A:
         return getAacCodecProfileAndLevel(codec, parts);
       default:
         return null;
     }
+  }
+
+  /**
+   * Media3 backport: returns a backward-compatible base-layer MIME type when a TV lacks a hardware
+   * Dolby Vision decoder (e.g. DV Profile 8 -> HEVC HDR10, DV Profile 10 dav1 -> AV1 HDR10,
+   * DV Profile 9 -> H.264).
+   */
+  @Nullable
+  public static String getAlternativeCodecMimeType(@Nullable Format format) {
+    if (format == null) {
+      return null;
+    }
+    if (MimeTypes.AUDIO_E_AC3_JOC.equals(format.sampleMimeType)) {
+      return MimeTypes.AUDIO_E_AC3;
+    }
+    if (MimeTypes.VIDEO_DOLBY_VISION.equals(format.sampleMimeType)) {
+      @Nullable Pair<Integer, Integer> profileAndLevel = getCodecProfileAndLevel(format);
+      if (profileAndLevel != null) {
+        int profile = profileAndLevel.first;
+        if (profile == CodecProfileLevel.DolbyVisionProfileDvheDtr
+            || profile == CodecProfileLevel.DolbyVisionProfileDvheSt) {
+          return MimeTypes.VIDEO_H265;
+        } else if (profile == CodecProfileLevel.DolbyVisionProfileDvavSe) {
+          return MimeTypes.VIDEO_H264;
+        } else if (profile == DOLBY_VISION_PROFILE_DAV1) {
+          return MimeTypes.VIDEO_AV1;
+        }
+      }
+    }
+    return null;
   }
 
   // Internal methods.
@@ -540,6 +609,49 @@ public final class MediaCodecUtil {
     Integer level = DOLBY_VISION_STRING_TO_LEVEL.get(levelString);
     if (level == null) {
       Log.w(TAG, "Unknown Dolby Vision level string: " + levelString);
+      return null;
+    }
+    return new Pair<>(profile, level);
+  }
+
+  @Nullable
+  private static Pair<Integer, Integer> getAv1ProfileAndLevel(
+      String codec, String[] parts, @Nullable ColorInfo colorInfo) {
+    if (parts.length < 4) {
+      Log.w(TAG, "Ignoring malformed AV1 codec string: " + codec);
+      return null;
+    }
+    int profileInteger;
+    int levelInteger;
+    int bitDepthInteger;
+    try {
+      profileInteger = Integer.parseInt(parts[1]);
+      levelInteger = Integer.parseInt(parts[2].substring(0, 2));
+      bitDepthInteger = Integer.parseInt(parts[3]);
+    } catch (RuntimeException e) {
+      Log.w(TAG, "Ignoring malformed AV1 codec string: " + codec);
+      return null;
+    }
+    if (profileInteger != 0) {
+      // Only Main profile (0) maps to Android CodecProfileLevel AV1ProfileMain*.
+      return null;
+    }
+    if (bitDepthInteger != 8 && bitDepthInteger != 10) {
+      return null;
+    }
+    int profile;
+    if (bitDepthInteger == 8) {
+      profile = AV1_PROFILE_MAIN_8;
+    } else if (colorInfo != null
+        && (colorInfo.hdrStaticInfo != null
+            || colorInfo.colorTransfer == C.COLOR_TRANSFER_HLG
+            || colorInfo.colorTransfer == C.COLOR_TRANSFER_ST2084)) {
+      profile = AV1_PROFILE_MAIN_10_HDR10;
+    } else {
+      profile = AV1_PROFILE_MAIN_10;
+    }
+    int level = AV1_LEVEL_NUMBER_TO_CONST.get(levelInteger, -1);
+    if (level == -1) {
       return null;
     }
     return new Pair<>(profile, level);
@@ -938,6 +1050,7 @@ public final class MediaCodecUtil {
     DOLBY_VISION_STRING_TO_PROFILE.put("07", CodecProfileLevel.DolbyVisionProfileDvheDtb);
     DOLBY_VISION_STRING_TO_PROFILE.put("08", CodecProfileLevel.DolbyVisionProfileDvheSt);
     DOLBY_VISION_STRING_TO_PROFILE.put("09", CodecProfileLevel.DolbyVisionProfileDvavSe);
+    DOLBY_VISION_STRING_TO_PROFILE.put("10", DOLBY_VISION_PROFILE_DAV1);
 
     DOLBY_VISION_STRING_TO_LEVEL = new HashMap<>();
     DOLBY_VISION_STRING_TO_LEVEL.put("01", CodecProfileLevel.DolbyVisionLevelHd24);
@@ -949,6 +1062,15 @@ public final class MediaCodecUtil {
     DOLBY_VISION_STRING_TO_LEVEL.put("07", CodecProfileLevel.DolbyVisionLevelUhd30);
     DOLBY_VISION_STRING_TO_LEVEL.put("08", CodecProfileLevel.DolbyVisionLevelUhd48);
     DOLBY_VISION_STRING_TO_LEVEL.put("09", CodecProfileLevel.DolbyVisionLevelUhd60);
+    DOLBY_VISION_STRING_TO_LEVEL.put("10", DOLBY_VISION_LEVEL_UHD120);
+    DOLBY_VISION_STRING_TO_LEVEL.put("11", DOLBY_VISION_LEVEL_8K30);
+    DOLBY_VISION_STRING_TO_LEVEL.put("12", DOLBY_VISION_LEVEL_8K60);
+    DOLBY_VISION_STRING_TO_LEVEL.put("13", DOLBY_VISION_LEVEL_8K120);
+
+    AV1_LEVEL_NUMBER_TO_CONST = new SparseIntArray();
+    for (int i = 0; i <= 23; i++) {
+      AV1_LEVEL_NUMBER_TO_CONST.put(i, 1 << i);
+    }
 
     MP4A_AUDIO_OBJECT_TYPE_TO_PROFILE = new SparseIntArray();
     MP4A_AUDIO_OBJECT_TYPE_TO_PROFILE.put(1, CodecProfileLevel.AACObjectMain);

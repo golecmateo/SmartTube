@@ -106,9 +106,11 @@ public final class FlatVideoCardView extends View {
             TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
             tp.setTextSize(titleSize);
             tp.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            tp.setColor(inkResting);
             TextPaint sp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
             sp.setTextSize(subSize);
             sp.setTypeface(Typeface.SANS_SERIF);
+            sp.setColor(inkResting);
             for (int i = 0; i < limit; i++) {
                 String t = titles[i];
                 if (t != null && !t.isEmpty()) {
@@ -685,7 +687,9 @@ public final class FlatVideoCardView extends View {
         float y = thumbH + mThumbToTitleGapPx;
 
         if (mTitleLayout != null) {
-            mTitlePaint.setColor(focused ? mTokens.inkPrimary : mTokens.inkResting);
+            int titleColor = focused ? mTokens.inkPrimary : mTokens.inkResting;
+            mTitlePaint.setColor(titleColor);
+            mTitleLayout.getPaint().setColor(titleColor);
             canvas.save();
             canvas.translate(textLeft, y);
             mTitleLayout.draw(canvas);
@@ -693,7 +697,9 @@ public final class FlatVideoCardView extends View {
             y += mTitleLayout.getHeight() + mTitleToSubGapPx;
         }
         if (mSubtitleLayout != null) {
-            mSubtitlePaint.setColor(focused ? mTokens.inkResting : mTokens.inkSecondary);
+            int subColor = focused ? mTokens.inkResting : mTokens.inkSecondary;
+            mSubtitlePaint.setColor(subColor);
+            mSubtitleLayout.getPaint().setColor(subColor);
             canvas.save();
             canvas.translate(textLeft, y);
             mSubtitleLayout.draw(canvas);

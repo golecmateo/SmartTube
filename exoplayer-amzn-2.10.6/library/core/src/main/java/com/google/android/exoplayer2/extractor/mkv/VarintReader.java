@@ -122,14 +122,10 @@ import java.io.IOException;
    *     {@link C#LENGTH_UNSET} otherwise.
    */
   public static int parseUnsignedVarintLength(int firstByte) {
-    int varIntLength = C.LENGTH_UNSET;
-    for (int i = 0; i < VARINT_LENGTH_MASKS.length; i++) {
-      if ((VARINT_LENGTH_MASKS[i] & firstByte) != 0) {
-        varIntLength = i + 1;
-        break;
-      }
-    }
-    return varIntLength;
+    int b = firstByte & 0xFF;
+    // Branchless 1-cycle ARM CLZ EBML varint length decoder (replaces 8-branch loop):
+    // 0x80 -> CLZ=24 -> len=1; 0x40 -> CLZ=25 -> len=2; ...; 0x01 -> CLZ=31 -> len=8; 0x00 -> -1.
+    return b == 0 ? C.LENGTH_UNSET : (Integer.numberOfLeadingZeros(b) - 23);
   }
 
   /**

@@ -27,6 +27,7 @@ import android.view.Choreographer.FrameCallback;
 import android.view.Display;
 import android.view.WindowManager;
 import com.google.android.exoplayer2.C;
+import com.google.android.exoplayer2.util.QuartzTelemetryRing;
 import com.google.android.exoplayer2.util.Util;
 
 /**
@@ -39,6 +40,8 @@ public final class VideoFrameReleaseTimeHelper {
 
   private static final long VSYNC_OFFSET_PERCENTAGE = 80;
   private static final int MIN_FRAMES_FOR_ADJUSTMENT = 6;
+  private static final long PULLDOWN_HYSTERESIS_NS = 4_000_000L; // ±4 ms 3:2 pulldown lock
+  private static final float MAX_RESAMPLE_RATIO_DELTA = 0.005f; // ±0.5% (3x below pitch JND)
 
   private final WindowManager windowManager;
   private final VSyncSampler vsyncSampler;
@@ -46,6 +49,17 @@ public final class VideoFrameReleaseTimeHelper {
 
   private long vsyncDurationNs;
   private long vsyncOffsetNs;
+  private long lastSnappedVsyncTimeNs = C.TIME_UNSET;
+
+  // mpv-style 2-state Kalman VSync estimator: state x = [t_vsync_ns, T_vsync_ns]^T
+  // fed by existing 1 Hz Choreographer callbacks (0 extra wakeups, 0 allocations).
+  private long lastObservedChoreoVsyncNs = C.TIME_UNSET;
+  private double kalmanPeriodNs;
+  private double kalmanPhaseNs;
+  private double kalmanP00 = 1e12;
+  private double kalmanP01;
+  private double kalmanP11 = 1e8;
+  private boolean kalmanInitialized;
 
   private long lastFramePresentationTimeUs;
   private long adjustedLastFrameTimeNs;
@@ -181,10 +195,128 @@ public final class VideoFrameReleaseTimeHelper {
       return adjustedReleaseTimeNs;
     }
 
-    // Find the timestamp of the closest vsync. This is the vsync that we're targeting.
-    long snappedTimeNs = closestVsync(adjustedReleaseTimeNs, sampledVsyncTimeNs, vsyncDurationNs);
+    // Find the timestamp of the closest vsync using our Kalman-refined crystal period & phase.
+    updateKalmanFromSample(sampledVsyncTimeNs);
+    long effectivePeriodNs = kalmanInitialized ? Math.round(kalmanPeriodNs) : vsyncDurationNs;
+    long effectivePhaseNs = kalmanInitialized ? Math.round(kalmanPhaseNs) : sampledVsyncTimeNs;
+
+    long snappedTimeNs = closestVsyncWithHysteresis(
+        adjustedReleaseTimeNs, effectivePhaseNs, effectivePeriodNs, lastSnappedVsyncTimeNs);
+    lastSnappedVsyncTimeNs = snappedTimeNs;
+
+    long phaseErrorUs = Math.abs(adjustedReleaseTimeNs - snappedTimeNs) / 1000L;
+    if (phaseErrorUs < 100_000L) {
+      QuartzTelemetryRing.getInstance().recordVsyncErrorUs((int) phaseErrorUs);
+    }
+
     // Apply an offset so that we release before the target vsync, but after the previous one.
-    return snappedTimeNs - vsyncOffsetNs;
+    return snappedTimeNs - ((effectivePeriodNs * VSYNC_OFFSET_PERCENTAGE) / 100L);
+  }
+
+  /**
+   * 2-state Kalman filter update on 1 Hz Choreographer VSync samples.
+   * Converges to true sub-microsecond quartz VSync period even when Display.getRefreshRate()
+   * reports a rounded nominal rate (e.g. 60.0 Hz vs true 59.94006 Hz).
+   */
+  public void updateKalmanFromSample(long sampledVsyncTimeNs) {
+    if (sampledVsyncTimeNs == C.TIME_UNSET
+        || sampledVsyncTimeNs == lastObservedChoreoVsyncNs
+        || vsyncDurationNs <= 0L) {
+      return;
+    }
+    lastObservedChoreoVsyncNs = sampledVsyncTimeNs;
+    if (!kalmanInitialized) {
+      kalmanPhaseNs = sampledVsyncTimeNs;
+      kalmanPeriodNs = vsyncDurationNs;
+      kalmanP00 = 1e10;
+      kalmanP01 = 0.0;
+      kalmanP11 = 1e7;
+      kalmanInitialized = true;
+      return;
+    }
+    double dt = sampledVsyncTimeNs - kalmanPhaseNs;
+    if (dt <= 0.0 || dt > 10_000_000_000.0) {
+      // Discontinuity / pause gap — re-anchor phase without throwing away period estimate.
+      kalmanPhaseNs = sampledVsyncTimeNs;
+      return;
+    }
+    long n = Math.max(1L, Math.round(dt / kalmanPeriodNs));
+    double predictedPhase = kalmanPhaseNs + n * kalmanPeriodNs;
+    double innovation = sampledVsyncTimeNs - predictedPhase;
+    // Reject pathological OS scheduling stalls (> 0.45 VSync period).
+    if (Math.abs(innovation) > kalmanPeriodNs * 0.45) {
+      kalmanPhaseNs = sampledVsyncTimeNs;
+      return;
+    }
+    // Predict covariance P = F P F^T + Q
+    double qPhase = 2e8;
+    double qPeriod = 1e2;
+    double p00 = kalmanP00 + 2.0 * n * kalmanP01 + n * n * kalmanP11 + qPhase;
+    double p01 = kalmanP01 + n * kalmanP11;
+    double p11 = kalmanP11 + qPeriod;
+
+    // Measurement update (H = [1, 0], R = 5e9 ns^2)
+    double s = p00 + 5e9;
+    double k0 = p00 / s;
+    double k1 = p01 / s;
+
+    kalmanPhaseNs = predictedPhase + k0 * innovation;
+    double nextPeriod = kalmanPeriodNs + k1 * innovation;
+    // Clamp period strictly within ±2% of nominal display period.
+    double minP = vsyncDurationNs * 0.98;
+    double maxP = vsyncDurationNs * 1.02;
+    kalmanPeriodNs = Math.max(minP, Math.min(maxP, nextPeriod));
+
+    kalmanP00 = (1.0 - k0) * p00;
+    kalmanP01 = (1.0 - k0) * p01;
+    kalmanP11 = Math.max(1.0, p11 - k1 * p01);
+  }
+
+  /** Returns the Kalman-refined VSync period in nanoseconds (or nominal if uninitialized). */
+  public long getEstimatedVsyncDurationNs() {
+    return kalmanInitialized ? Math.round(kalmanPeriodNs) : vsyncDurationNs;
+  }
+
+  /**
+   * Computes mpv-style hardware {@code display-resample} fractional AudioTrack rate delta when the
+   * display refresh rate lies within {@code ±0.5%} of an integer multiple of {@code videoFps}
+   * (e.g. 59.94 fps on 60.00 Hz TV -> +0.001001, eliminating the 16.68 s beat-drift hiccup!).
+   * Returns 0.0f if outside ±0.5% or invalid.
+   */
+  public float getRecommendedDisplayResampleDelta(float videoFps) {
+    long periodNs = getEstimatedVsyncDurationNs();
+    if (periodNs <= 0L || videoFps <= 1.0f) {
+      return 0.0f;
+    }
+    return computeDisplayResampleDelta(1_000_000_000.0 / periodNs, videoFps);
+  }
+
+  /** Pure math helper for unit testing and production display-resample calculation. */
+  public static float computeDisplayResampleDelta(double displayHz, double videoFps) {
+    if (displayHz <= 1.0 || videoFps <= 1.0) {
+      return 0.0f;
+    }
+    double ratio = displayHz / videoFps;
+    double nearestInt = Math.max(1.0, Math.round(ratio));
+    double targetVideoFps = displayHz / nearestInt;
+    double delta = (targetVideoFps - videoFps) / videoFps;
+    if (Math.abs(delta) <= MAX_RESAMPLE_RATIO_DELTA && Math.abs(delta) >= 0.0001) {
+      return (float) delta;
+    }
+    return 0.0f;
+  }
+
+  private static long closestVsyncWithHysteresis(
+      long releaseTime, long sampledVsyncTime, long vsyncDuration, long lastSnapped) {
+    long snapped = closestVsync(releaseTime, sampledVsyncTime, vsyncDuration);
+    // ±4 ms pulldown dead-band prevents AudioTrack clock jitter from flipping 3:2 -> 3:3:1:2.
+    if (lastSnapped != C.TIME_UNSET && snapped == lastSnapped) {
+      long deltaToNext = (lastSnapped + vsyncDuration) - releaseTime;
+      if (deltaToNext > 0 && deltaToNext < (vsyncDuration / 2) + PULLDOWN_HYSTERESIS_NS) {
+        return lastSnapped + vsyncDuration;
+      }
+    }
+    return snapped;
   }
 
   @TargetApi(17)
@@ -200,6 +332,10 @@ public final class VideoFrameReleaseTimeHelper {
       double defaultDisplayRefreshRate = defaultDisplay.getRefreshRate();
       vsyncDurationNs = (long) (C.NANOS_PER_SECOND / defaultDisplayRefreshRate);
       vsyncOffsetNs = (vsyncDurationNs * VSYNC_OFFSET_PERCENTAGE) / 100;
+      // Reset Kalman covariance cleanly on AFR / display mode transitions.
+      kalmanInitialized = false;
+      lastObservedChoreoVsyncNs = C.TIME_UNSET;
+      lastSnappedVsyncTimeNs = C.TIME_UNSET;
     }
   }
 

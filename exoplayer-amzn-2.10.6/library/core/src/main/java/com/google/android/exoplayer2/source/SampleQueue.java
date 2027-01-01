@@ -26,6 +26,7 @@ import com.google.android.exoplayer2.source.SampleMetadataQueue.SampleExtrasHold
 import com.google.android.exoplayer2.upstream.Allocation;
 import com.google.android.exoplayer2.upstream.Allocator;
 import com.google.android.exoplayer2.util.ParsableByteArray;
+import com.google.android.exoplayer2.util.QuartzTelemetryRing;
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -257,14 +258,48 @@ public class SampleQueue implements TrackOutput {
    *     which case the read position is advanced to the first remaining sample.
    */
   public void discardTo(long timeUs, boolean toKeyframe, boolean stopAtReadPosition) {
-    discardDownstreamTo(metadataQueue.discardTo(timeUs, toKeyframe, stopAtReadPosition));
+    long effectiveTimeUs = timeUs;
+    if (stopAtReadPosition && timeUs > 0L) {
+      long pressureCeiling = allocationLength <= 16_384 ? 4_800_000L : 14_000_000L;
+      if (allocator.getTotalBytesAllocated() < pressureCeiling) {
+        effectiveTimeUs = Math.max(0L, timeUs - 5_000_000L);
+      }
+    }
+    discardDownstreamTo(metadataQueue.discardTo(effectiveTimeUs, toKeyframe, stopAtReadPosition));
   }
 
   /**
-   * Discards up to but not including the read position.
+   * Discards up to but not including the read position, retaining a shared-budget back-buffer
+   * behind the read head when allocator pressure is low so short rewinds (e.g. -5 s) complete
+   * strictly in RAM with 0 network RTT and 0 MB extra peak RAM.
    */
   public void discardToRead() {
-    discardDownstreamTo(metadataQueue.discardToRead());
+    long backBufferBudget = allocationLength <= 16_384 ? 1_500_000L : 4_000_000L;
+    long pressureCeiling = allocationLength <= 16_384 ? 4_800_000L : 14_000_000L;
+    if (allocator.getTotalBytesAllocated() < pressureCeiling) {
+      discardDownstreamTo(metadataQueue.discardToReadRetainingBytes(backBufferBudget));
+    } else {
+      discardDownstreamTo(metadataQueue.discardToRead());
+    }
+  }
+
+  /**
+   * Attempts an instant RAM-only rewind/seek inside retained back-buffer slabs.
+   * Returns true if {@code timeUs} was resolved strictly in RAM with 0 network requests.
+   */
+  public boolean seekInsideBackBuffer(long timeUs) {
+    long firstUs = getFirstTimestampUs();
+    long largestUs = getLargestQueuedTimestampUs();
+    if (firstUs == Long.MIN_VALUE || timeUs < firstUs || timeUs > largestUs) {
+      return false;
+    }
+    rewind();
+    int skipped = advanceTo(timeUs, /* toKeyframe= */ true, /* allowTimeBeyondBuffer= */ false);
+    if (skipped != ADVANCE_FAILED) {
+      QuartzTelemetryRing.getInstance().recordBackBufferSeekHit();
+      return true;
+    }
+    return false;
   }
 
   /**

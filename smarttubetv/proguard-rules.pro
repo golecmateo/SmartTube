@@ -52,6 +52,22 @@
 -keep class com.google.android.exoplayer2.source.sabr.** { *; }
 -keep class com.google.android.exoplayer2.trackselection.** { *; }
 
+# Keep 64-byte L1 cache-line padding fields in QuartzEngine lock-free SPSC rings from R8 pruning.
+-keepclassmembers class com.google.android.exoplayer2.mediacodec.C2AsyncAudioCallback {
+    protected long p0; protected long p1; protected long p2; protected long p3;
+    protected long p4; protected long p5; protected long p6; protected long p7;
+    protected long q0; protected long q1; protected long q2; protected long q3;
+    protected long q4; protected long q5; protected long q6; protected long q7;
+    protected long r0; protected long r1; protected long r2; protected long r3;
+    protected long r4; protected long r5; protected long r6; protected long r7;
+}
+-keepclassmembers class com.google.android.exoplayer2.source.SampleMetadataQueue {
+    protected long p0; protected long p1; protected long p2; protected long p3;
+    protected long p4; protected long p5; protected long p6; protected long p7;
+    protected long q0; protected long q1; protected long q2; protected long q3;
+    protected long q4; protected long q5; protected long q6; protected long q7;
+}
+
 # Strip hot-loop void Assertions.checkState / checkArgument checks from release DEX.
 -assumenosideeffects class com.google.android.exoplayer2.util.Assertions {
     public static void checkArgument(boolean);

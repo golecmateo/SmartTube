@@ -31,6 +31,7 @@ import com.google.android.exoplayer2.Format;
 import com.google.android.exoplayer2.util.AmazonQuirks;
 import com.google.android.exoplayer2.util.Assertions;
 import com.google.android.exoplayer2.util.Log;
+import com.google.android.exoplayer2.util.QuartzTelemetryRing;
 import com.google.android.exoplayer2.util.Util;
 import java.lang.annotation.Documented;
 import java.lang.annotation.Retention;
@@ -275,6 +276,9 @@ public final class DefaultAudioSink implements AudioSink {
   private @StartMediaTimeState int startMediaTimeState;
   private long startMediaTimeUs;
   private float volume;
+  private boolean pendingFadeInRamp;
+  @Nullable private ByteBuffer rampScratchBuffer;
+  private float appliedResampleDelta;
 
   private AudioProcessor[] activeAudioProcessors;
   private ByteBuffer[] outputBuffers;
@@ -702,7 +706,35 @@ public final class DefaultAudioSink implements AudioSink {
         submittedEncodedFrames += framesPerEncodedSample;
       }
 
-      inputBuffer = buffer;
+      if (pendingFadeInRamp
+          && configuration.isInputPcm
+          && configuration.outputEncoding == C.ENCODING_PCM_16BIT
+          && configuration.outputPcmFrameSize >= 2
+          && !tunneling
+          && buffer.hasRemaining()) {
+        if (!buffer.isReadOnly()) {
+          applyPcm16FadeInRamp(
+              buffer, configuration.outputPcmFrameSize >> 1, configuration.outputSampleRate);
+          inputBuffer = buffer;
+        } else {
+          int rem = buffer.remaining();
+          if (rampScratchBuffer == null || rampScratchBuffer.capacity() < rem) {
+            rampScratchBuffer = ByteBuffer.allocateDirect(rem).order(ByteOrder.LITTLE_ENDIAN);
+          } else {
+            rampScratchBuffer.clear();
+          }
+          rampScratchBuffer.put(buffer);
+          rampScratchBuffer.flip();
+          applyPcm16FadeInRamp(
+              rampScratchBuffer,
+              configuration.outputPcmFrameSize >> 1,
+              configuration.outputSampleRate);
+          inputBuffer = rampScratchBuffer;
+        }
+        pendingFadeInRamp = false;
+      } else {
+        inputBuffer = buffer;
+      }
     }
 
     if (configuration.processingEnabled) {
@@ -1006,14 +1038,79 @@ public final class DefaultAudioSink implements AudioSink {
   public void pause() {
     log.i("calling pause");
     playing = false;
+    pendingFadeInRamp = true;
     if (isInitialized() && audioTrackPositionTracker.pause()) {
       audioTrack.pause();
     }
   }
 
+  /**
+   * Applies a clickless 3 ms linear fade-in ramp (144 frames @ 48 kHz) in-place on a 16-bit PCM
+   * buffer after pause/seek/SponsorBlock flush (zero allocations, bypassed on passthrough).
+   */
+  public static void applyPcm16FadeInRamp(ByteBuffer pcm, int channelCount, int sampleRateHz) {
+    if (pcm == null || pcm.isReadOnly() || channelCount <= 0 || sampleRateHz <= 0) {
+      return;
+    }
+    int frameBytes = channelCount * 2;
+    int availFrames = pcm.remaining() / frameBytes;
+    int rampFrames = Math.min(availFrames, Math.max(16, (sampleRateHz * 3) / 1000));
+    if (rampFrames <= 0) {
+      return;
+    }
+    int basePos = pcm.position();
+    for (int f = 0; f < rampFrames; f++) {
+      int frameOffset = basePos + f * frameBytes;
+      for (int ch = 0; ch < channelCount; ch++) {
+        int off = frameOffset + (ch << 1);
+        int lo = pcm.get(off) & 0xFF;
+        int hi = pcm.get(off + 1);
+        short sample = (short) ((hi << 8) | lo);
+        short ramped = (short) ((sample * f) / rampFrames);
+        pcm.put(off, (byte) (ramped & 0xFF));
+        pcm.put(off + 1, (byte) ((ramped >>> 8) & 0xFF));
+      }
+    }
+  }
+
+  /**
+   * Hardware {@code AudioTrack.setPlaybackRate()} micro-resampling hook for mpv-style
+   * {@code display-resample} and live-edge micro-catchup (strictly clamped to ±0.5%, PCM only,
+   * 0% Java Sonic CPU).
+   */
+  public boolean applyDisplayResampleDelta(float delta) {
+    if (!isInitialized()
+        || configuration == null
+        || !configuration.isInputPcm
+        || tunneling
+        || Math.abs(playbackParameters.speed - 1.0f) > 0.001f) {
+      return false;
+    }
+    float clamped = Math.max(-0.005f, Math.min(0.005f, delta));
+    if (Math.abs(clamped - appliedResampleDelta) < 0.00005f) {
+      return true;
+    }
+    int targetRate = Math.round(configuration.outputSampleRate * (1.0f + clamped));
+    if (targetRate < 4000 || targetRate > 192000) {
+      return false;
+    }
+    try {
+      int res = audioTrack.setPlaybackRate(targetRate);
+      if (res == AudioTrack.SUCCESS) {
+        appliedResampleDelta = clamped;
+        QuartzTelemetryRing.getInstance().setLastResampleRatio(1.0f + clamped);
+        return true;
+      }
+    } catch (Throwable ignored) {
+    }
+    return false;
+  }
+
   @Override
   public void flush() {
     log.i("calling flush/reset");
+    pendingFadeInRamp = true;
+    appliedResampleDelta = 0f;
     if (isInitialized()) {
       submittedPcmBytes = 0;
       submittedEncodedFrames = 0;

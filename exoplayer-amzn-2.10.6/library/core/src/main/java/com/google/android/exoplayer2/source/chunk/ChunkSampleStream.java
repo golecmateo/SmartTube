@@ -32,6 +32,7 @@ import com.google.android.exoplayer2.upstream.Loader;
 import com.google.android.exoplayer2.upstream.Loader.LoadErrorAction;
 import com.google.android.exoplayer2.util.Assertions;
 import com.google.android.exoplayer2.util.Log;
+import com.google.android.exoplayer2.util.QuartzTelemetryRing;
 import com.google.android.exoplayer2.util.Util;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -320,6 +321,7 @@ public class ChunkSampleStream<T extends ChunkSource> implements SampleStream, S
     }
 
     if (seekInsideBuffer) {
+      QuartzTelemetryRing.getInstance().recordBackBufferSeekHit();
       // We can seek inside the buffer.
       nextNotifyPrimaryFormatMediaChunkIndex =
           primarySampleIndexToMediaChunkIndex(

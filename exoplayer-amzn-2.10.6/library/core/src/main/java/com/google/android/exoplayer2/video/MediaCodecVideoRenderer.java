@@ -40,6 +40,7 @@ import com.google.android.exoplayer2.decoder.DecoderInputBuffer;
 import com.google.android.exoplayer2.drm.DrmInitData;
 import com.google.android.exoplayer2.drm.DrmSessionManager;
 import com.google.android.exoplayer2.drm.FrameworkMediaCrypto;
+import com.google.android.exoplayer2.mediacodec.C2AsyncAudioCallback;
 import com.google.android.exoplayer2.mediacodec.MediaCodecInfo;
 import com.google.android.exoplayer2.mediacodec.MediaCodecRenderer;
 import com.google.android.exoplayer2.mediacodec.MediaCodecSelector;
@@ -49,9 +50,11 @@ import com.google.android.exoplayer2.mediacodec.MediaFormatUtil;
 import com.google.android.exoplayer2.util.Assertions;
 import com.google.android.exoplayer2.util.Log;
 import com.google.android.exoplayer2.util.MimeTypes;
+import com.google.android.exoplayer2.util.QuartzTelemetryRing;
 import com.google.android.exoplayer2.util.TraceUtil;
 import com.google.android.exoplayer2.util.Util;
 import com.google.android.exoplayer2.video.VideoRendererEventListener.EventDispatcher;
+import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.List;
@@ -152,6 +155,16 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   private boolean inputSaturated;
   private long inputSaturatedSinceMs;
   private boolean renderedOnTimeFrameThisPass;
+
+  // QuartzEngine Phase P: 30 Hz dual-frame future-timestamped burst pacing + pre-decode non-ref
+  // frame shedding + API 31+ seamless/QMS refresh switching.
+  private final PreDecodeNonRefShedder nonRefShedder = new PreDecodeNonRefShedder();
+  private int renderedFramesThisPass;
+  private boolean dualFrameBurstAllowed = true;
+  private float currentVideoFrameRate = Format.NO_VALUE;
+  @Nullable private String currentVideoMimeType;
+  @Nullable private static Method sSetFrameRateV31Method;
+  private static boolean sSetFrameRateV31Checked;
 
   private final Logger log = new Logger(Logger.Module.Video, TAG);
   /**
@@ -425,6 +438,9 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     } else {
       joiningDeadlineMs = C.TIME_UNSET;
     }
+    if (tunneling && getState() != STATE_STARTED) {
+      QuartzTunnelingPolicy.requestTunnelPeekV33(getCodec(), true);
+    }
   }
 
   @Override
@@ -459,6 +475,9 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   protected void onStopped() {
     joiningDeadlineMs = C.TIME_UNSET;
     maybeNotifyDroppedFrames();
+    // Restore default 60 Hz UI refresh rate when paused so HUD/Browse never lock into 24 Hz.
+    clearSurfaceFrameRateV30(surface);
+    currentSurfaceFrameRate = 0f;
     super.onStopped();
   }
 
@@ -467,6 +486,10 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     lastInputTimeUs = C.TIME_UNSET;
     outputStreamOffsetUs = C.TIME_UNSET;
     pendingOutputStreamOffsetCount = 0;
+    clearSurfaceFrameRateV30(surface);
+    currentSurfaceFrameRate = 0f;
+    nonRefShedder.reset();
+    Log.i(TAG, QuartzTelemetryRing.getInstance().formatSummary());
     resetPipelineCredits();
     clearReportedVideoSize();
     clearRenderedFirstFrame();
@@ -514,7 +537,30 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   @Override
   public void render(long positionUs, long elapsedRealtimeUs) throws ExoPlaybackException {
     renderedOnTimeFrameThisPass = false;
+    renderedFramesThisPass = 0;
     super.render(positionUs, elapsedRealtimeUs);
+  }
+
+  @Override
+  protected boolean shouldUseAsyncC2VideoCallback(MediaCodecInfo codecInfo) {
+    // Watchdog-gated API 29+ c2.* async video decoding (never touches OMX.* decoders!).
+    return !tunneling && C2AsyncAudioCallback.isAsyncVideoEligible(Util.SDK_INT, codecInfo.name);
+  }
+
+  @Override
+  protected boolean shouldShedInputBuffer(DecoderInputBuffer inputBuffer) {
+    int flags = (inputBuffer.isKeyFrame() ? C.BUFFER_FLAG_KEY_FRAME : 0)
+        | (inputBuffer.isEncrypted() ? C.BUFFER_FLAG_ENCRYPTED : 0);
+    return nonRefShedder.shouldShedSample(
+        currentVideoMimeType, inputBuffer.data, flags, inputBuffer.isEndOfStream());
+  }
+
+  private boolean canUseDualFrameBurst() {
+    return dualFrameBurstAllowed
+        && !tunneling
+        && Util.SDK_INT >= 21
+        && currentVideoFrameRate >= 48f
+        && droppedFrames == 0;
   }
 
   @Override
@@ -538,7 +584,10 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
 
   @Override
   protected boolean shouldContinueDrainingOutput() {
-    return !renderedOnTimeFrameThisPass;
+    if (!renderedOnTimeFrameThisPass) {
+      return true;
+    }
+    return canUseDualFrameBurst() && renderedFramesThisPass < 2;
   }
 
   private void resetPipelineCredits() {
@@ -547,7 +596,10 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     inputSaturated = false;
     inputSaturatedSinceMs = 0L;
     renderedOnTimeFrameThisPass = false;
+    renderedFramesThisPass = 0;
+    dualFrameBurstAllowed = true;
     lastFrameReleaseTimeNs = C.TIME_UNSET;
+    nonRefShedder.reset();
   }
 
   @Override
@@ -723,6 +775,9 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     eventDispatcher.inputFormatChanged(newFormat);
     pendingPixelWidthHeightRatio = newFormat.pixelWidthHeightRatio;
     pendingRotationDegrees = newFormat.rotationDegrees;
+    currentVideoFrameRate = newFormat.frameRate;
+    currentVideoMimeType = newFormat.sampleMimeType;
+    nonRefShedder.reset();
   }
 
   /**
@@ -837,6 +892,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     long adjustedReleaseTimeNs = frameReleaseTimeHelper.adjustReleaseTime(
         bufferPresentationTimeUs, unadjustedFrameReleaseTimeNs);
     earlyUs = (adjustedReleaseTimeNs - systemTimeNs) / 1000;
+    nonRefShedder.updateLag(earlyUs);
 
     if (shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)
         && maybeDropBuffersToKeyframe(codec, bufferIndex, presentationTimeUs, positionUs)) {
@@ -861,9 +917,16 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
         updateSurfaceFrameRateV30(format.frameRate);
         notifyFrameMetadataListener(presentationTimeUs, adjustedReleaseTimeNs, format);
         renderOutputBufferV21(codec, bufferIndex, presentationTimeUs, adjustedReleaseTimeNs);
-        nextWorkDelayMs = (format.frameRate > 0f && format.frameRate <= 31f) ? 16L : 10L;
+        renderedFramesThisPass++;
+        if (renderedFramesThisPass >= 2 && canUseDualFrameBurst()) {
+          // 30 Hz Dual-Frame Burst Pacing: 2 future-timestamped frames queued into SurfaceFlinger
+          // while ExoPlayerImplInternal/MediaCodec_loop are hot in L1/L2 cache -> halve wakeups!
+          QuartzTelemetryRing.getInstance().recordDualFrameBurst();
+          nextWorkDelayMs = 26L;
+        } else {
+          nextWorkDelayMs = (format.frameRate > 0f && format.frameRate <= 31f) ? 16L : 10L;
+        }
         if (earlyUs > -30_000L) {
-          // On-time frame released; break out of drainOutputBuffer loop to skip the guaranteed -1 poll.
           renderedOnTimeFrameThisPass = true;
         }
         return true;
@@ -904,11 +967,36 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
       return;
     }
     try {
+      // API 31+ seamless / HDMI 2.1 QMS refresh switching: use 3-arg setFrameRate with
+      // CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS (0) so zero-blackout QMS TVs switch smoothly without
+      // triggering 3-second HDMI re-sync blackouts.
+      if (Util.SDK_INT >= 31) {
+        Method m = getSetFrameRateV31Method();
+        if (m != null) {
+          m.invoke(surface, frameRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, 0);
+          currentSurfaceFrameRate = frameRate;
+          return;
+        }
+      }
       surface.setFrameRate(frameRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
       currentSurfaceFrameRate = frameRate;
     } catch (Throwable ignored) {
       // Some vendor surfaces may reject setFrameRate; ignore gracefully.
     }
+  }
+
+  @Nullable
+  private static Method getSetFrameRateV31Method() {
+    if (!sSetFrameRateV31Checked) {
+      sSetFrameRateV31Checked = true;
+      try {
+        sSetFrameRateV31Method =
+            Surface.class.getMethod("setFrameRate", float.class, int.class, int.class);
+      } catch (Throwable ignored) {
+        sSetFrameRateV31Method = null;
+      }
+    }
+    return sSetFrameRateV31Method;
   }
 
   @TargetApi(30)
@@ -917,6 +1005,13 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
       return;
     }
     try {
+      if (Util.SDK_INT >= 31) {
+        Method m = getSetFrameRateV31Method();
+        if (m != null) {
+          m.invoke(oldSurface, 0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, 0);
+          return;
+        }
+      }
       oldSurface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
     } catch (Throwable ignored) {
       // Surface may already be released.
@@ -1110,6 +1205,11 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
    * @param droppedBufferCount The number of additional dropped buffers.
    */
   protected void updateDroppedBufferCounters(int droppedBufferCount) {
+    if (droppedBufferCount > 0 && dualFrameBurstAllowed) {
+      // 1-shot self-calibrating demotion: if an OMX HAL has too few output BufferQueue slots
+      // for 30 Hz dual-frame bursts, immediately demote to 60 Hz single-frame pacing.
+      dualFrameBurstAllowed = false;
+    }
     decoderCounters.droppedBufferCount += droppedBufferCount;
     droppedFrames += droppedBufferCount;
     consecutiveDroppedFrameCount += droppedBufferCount;
@@ -1305,15 +1405,23 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     MediaFormatUtil.maybeSetFloat(mediaFormat, MediaFormat.KEY_FRAME_RATE, format.frameRate);
     MediaFormatUtil.maybeSetInteger(mediaFormat, MediaFormat.KEY_ROTATION, format.rotationDegrees);
     MediaFormatUtil.maybeSetColorInfo(mediaFormat, format.colorInfo);
-    if (MimeTypes.VIDEO_DOLBY_VISION.equals(format.sampleMimeType)) {
-      // Some phones require the profile to be set on the codec.
-      // See https://github.com/google/ExoPlayer/pull/5438.
+    if (MimeTypes.VIDEO_DOLBY_VISION.equals(format.sampleMimeType)
+        || MimeTypes.VIDEO_AV1.equals(format.sampleMimeType)) {
+      // Media3 backport: pass exact DV / AV1 10-bit HDR profile constant to codec configure().
       Pair<Integer, Integer> codecProfileAndLevel =
-          MediaCodecUtil.getCodecProfileAndLevel(format.codecs);
+          MediaCodecUtil.getCodecProfileAndLevel(format);
       if (codecProfileAndLevel != null) {
         MediaFormatUtil.maybeSetInteger(
             mediaFormat, MediaFormat.KEY_PROFILE, codecProfileAndLevel.first);
       }
+    }
+    if (Util.SDK_INT >= 29
+        && format.colorInfo != null
+        && format.colorInfo.hdrStaticInfo != null
+        && format.colorInfo.colorTransfer == C.COLOR_TRANSFER_ST2084) {
+      // Forward HDR10+ / PQ metadata key on API 29+ when present (Media3 compatibility).
+      mediaFormat.setByteBuffer(
+          "hdr10-plus-info", ByteBuffer.wrap(format.colorInfo.hdrStaticInfo));
     }
     // Set codec max values.
     mediaFormat.setInteger(MediaFormat.KEY_MAX_WIDTH, codecMaxValues.width);

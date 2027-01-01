@@ -27,10 +27,18 @@ public class ActionHelpers {
         return ContextCompat.getColor(context, R.color.gray);
     }
 
-    public static BitmapDrawable createDrawable(Context context, BitmapDrawable bitmapDrawable, int bitmapColor) {
-        return bitmapDrawable == null ? null
-                : new BitmapDrawable(context.getResources(),
-                createBitmap(bitmapDrawable.getBitmap(), bitmapColor));
+    public static Drawable createDrawable(Context context, Drawable drawable, int color) {
+        if (drawable == null) {
+            return null;
+        }
+        if (drawable instanceof BitmapDrawable) {
+            return new BitmapDrawable(context.getResources(),
+                    createBitmap(((BitmapDrawable) drawable).getBitmap(), color));
+        }
+        Drawable.ConstantState state = drawable.getConstantState();
+        Drawable tinted = (state != null ? state.newDrawable(context.getResources()) : drawable).mutate();
+        tinted.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_ATOP));
+        return tinted;
     }
 
     public static Bitmap createBitmap(Bitmap bitmap, int color) {

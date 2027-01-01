@@ -1,4 +1,4 @@
-name: Build & Release SmartTube Debloated
+name: Build & Release QuartzTube
 
 on:
   push:
@@ -11,9 +11,9 @@ on:
         required: true
         default: 'latest'
       changelog:
-        description: 'One-line release summary for smarttube_debloated.json'
+        description: 'One-line release summary for quartztube.json'
         required: false
-        default: 'SmartTube Debloated automated CI build'
+        default: 'QuartzTube automated CI build'
 
 permissions:
   contents: write
@@ -45,16 +45,16 @@ jobs:
           keyPassword=${{ secrets.KEY_PASSWORD }}
           EOF
 
-      - name: Run SmartTube unit tests
+      - name: Run QuartzTube unit tests
         run: |
           chmod +x gradlew
           ./gradlew :sharedutils:testDebugUnitTest :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest --parallel
 
-      - name: Assemble stbetaRelease split APKs
+      - name: Assemble QuartzTube split APKs
         run: |
           ./gradlew :smarttubetv:assembleStbetaRelease -x lintVitalStbetaRelease -x lintVitalAnalyzeStbetaRelease -x lintVitalReportStbetaRelease --parallel
 
-      - name: Generate smarttube_debloated.json & SHA256SUMS.txt
+      - name: Generate quartztube.json & SHA256SUMS.txt
         shell: pwsh
         run: |
           $tag = "${{ github.event.inputs.release_tag || github.ref_name }}"
@@ -63,7 +63,7 @@ jobs:
             -Repo "${{ github.repository }}" `
             -ReleaseTag $tag `
             -Changelog @("${{ github.event.inputs.changelog || 'Automated GitHub Actions CI release' }}") `
-            -OutFile "smarttube_debloated.json"
+            -OutFile "quartztube.json"
           $apkDir = "smarttubetv/build/outputs/apk/stbeta/release"
           Get-ChildItem $apkDir -Filter "*.apk" | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
@@ -75,9 +75,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
-          name: "SmartTube Debloated (${{ github.event.inputs.release_tag || github.ref_name }})"
+          name: "QuartzTube (${{ github.event.inputs.release_tag || github.ref_name }})"
           generate_release_notes: true
           files: |
             smarttubetv/build/outputs/apk/stbeta/release/*.apk
-            smarttube_debloated.json
+            quartztube.json
             SHA256SUMS.txt

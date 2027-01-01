@@ -74,6 +74,8 @@ public final class SonicAudioProcessor implements AudioProcessor {
   private ByteBuffer buffer;
   private ShortBuffer shortBuffer;
   private ByteBuffer outputBuffer;
+  @Nullable private ByteBuffer lastInputBuffer;
+  @Nullable private ShortBuffer cachedInputShortBuffer;
   private long inputBytes;
   private long outputBytes;
   private boolean inputEnded;
@@ -204,10 +206,24 @@ public final class SonicAudioProcessor implements AudioProcessor {
   public void queueInput(ByteBuffer inputBuffer) {
     Sonic sonic = Assertions.checkNotNull(this.sonic);
     if (inputBuffer.hasRemaining()) {
-      ShortBuffer shortBuffer = inputBuffer.asShortBuffer();
+      // Cache ShortBuffer view when MediaCodec/SampleQueue reuses the same ByteBuffer instance
+      // (eliminates per-packet ByteBufferAsShortBuffer allocations during 1.25x-2.0x playback).
+      ShortBuffer inputShortBuffer;
+      if (inputBuffer == lastInputBuffer && cachedInputShortBuffer != null) {
+        inputShortBuffer = cachedInputShortBuffer;
+        inputShortBuffer.clear();
+        inputShortBuffer.position(inputBuffer.position() >> 1);
+        inputShortBuffer.limit(inputBuffer.limit() >> 1);
+      } else {
+        inputShortBuffer = inputBuffer.asShortBuffer();
+        if (inputBuffer.position() == 0) {
+          lastInputBuffer = inputBuffer;
+          cachedInputShortBuffer = inputShortBuffer;
+        }
+      }
       int inputSize = inputBuffer.remaining();
       inputBytes += inputSize;
-      sonic.queueInput(shortBuffer);
+      sonic.queueInput(inputShortBuffer);
       inputBuffer.position(inputBuffer.position() + inputSize);
     }
     int outputSize = sonic.getOutputSize();
