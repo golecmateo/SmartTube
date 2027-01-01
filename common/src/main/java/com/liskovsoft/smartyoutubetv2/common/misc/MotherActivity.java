@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.os.Build.VERSION;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
@@ -29,10 +30,6 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
-import com.r0adkll.slidr.Slidr;
-import com.r0adkll.slidr.model.SlidrConfig;
-import com.r0adkll.slidr.model.SlidrListener;
-import com.r0adkll.slidr.model.SlidrPosition;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -98,8 +95,6 @@ public class MotherActivity extends FragmentActivity {
         mScreensaverManager = new ScreensaverManager(this); // moved below the theme to fix side effects
 
         //Helpers.addFullscreenListener(this);
-
-        initEdgeSlide();
     }
 
     @Override
@@ -255,6 +250,24 @@ public class MotherActivity extends FragmentActivity {
         if (rootThemeResId > 0) {
             setTheme(rootThemeResId);
         }
+    }
+
+    @Override
+    public Resources getResources() {
+        Resources res = super.getResources();
+        DisplayMetrics cached = sCachedDisplayMetrics;
+
+        if (res != null && cached != null) {
+            DisplayMetrics current = res.getDisplayMetrics();
+
+            if (current.density != cached.density || current.scaledDensity != cached.scaledDensity) {
+                Log.d("MotherActivity", "Restoring density: " + current.density + " -> " + cached.density);
+                current.density = cached.density;
+                current.scaledDensity = cached.scaledDensity;
+            }
+        }
+
+        return res;
     }
 
     private void initDpi() {
@@ -433,41 +446,5 @@ public class MotherActivity extends FragmentActivity {
 
     protected final void resetBackState() {
         mIsBackPressed = false;
-    }
-
-    private void initEdgeSlide() {
-        if (VERSION.SDK_INT < 21 || !Helpers.isTouchSupported(this) || Utils.isSystemGestureArrowEnabled(this)) {
-            return;
-        }
-
-        SlidrConfig config = new SlidrConfig.Builder()
-                .position(SlidrPosition.LEFT) // Swipe from the left
-                .edge(true)              // Only trigger from the screen edge
-                .edgeSize(0.18f)              // Grab 18% of the screen (good for cars)
-                .scrimStartAlpha(0f)          // Don't dim the background screen
-                .scrimEndAlpha(0f)            // Background clear when finished
-                .distanceThreshold(0.1f)      // Set drag distance to minimum
-                .partial(true)           // Don't do full slide animation
-                .listener(new SlidrListener() {
-                    @Override
-                    public void onSlideStateChanged(int state) {}
-
-                    @Override
-                    public void onSlideChange(float percent) {}
-
-                    @Override
-                    public void onSlideOpened() {}
-
-                    @Override
-                    public boolean onSlideClosed() {
-                        // This replaces the default finish() with your back logic
-                        onBackPressed();
-                        return true; // Tells the library we handled the close
-                    }
-                })
-                .build();
-
-        // Attach to this activity
-        Slidr.attach(this, config);
     }
 }

@@ -210,6 +210,8 @@ public final class DefaultAudioSink implements AudioSink {
   private static final int WRITE_NON_BLOCKING = AudioTrack.WRITE_NON_BLOCKING;
 
   private static final String TAG = "AudioTrack";
+  private static final long AUDIO_TRACK_INIT_RETRY_DURATION_MS = 200;
+  private static final long AUDIO_TRACK_INIT_RETRY_INTERVAL_MS = 20;
 
 
   /** Represents states of the {@link #startMediaTimeUs} value. */
@@ -248,6 +250,7 @@ public final class DefaultAudioSink implements AudioSink {
   private final AudioProcessor[] toIntPcmAvailableAudioProcessors;
   private final AudioProcessor[] toFloatPcmAvailableAudioProcessors;
   private final ConditionVariable releasingConditionVariable;
+  private final AudioTrackInitRetry audioTrackInitRetry;
   private final AudioTrackPositionTracker audioTrackPositionTracker;
   private final ArrayDeque<PlaybackParametersCheckpoint> playbackParametersCheckpoints;
 
@@ -294,6 +297,7 @@ public final class DefaultAudioSink implements AudioSink {
   private int audioSessionId;
   private AuxEffectInfo auxEffectInfo;
   private boolean tunneling;
+  private long lastTunnelingAvSyncPresentationTimeUs = C.TIME_UNSET;
   private long lastFeedElapsedRealtimeMs;
   // AMZN_CHANGE_BEGIN
   private final Logger log = new Logger(Logger.Module.Audio, TAG);
@@ -359,6 +363,9 @@ public final class DefaultAudioSink implements AudioSink {
     this.audioProcessorChain = Assertions.checkNotNull(audioProcessorChain);
     this.enableConvertHighResIntPcmToFloat = enableConvertHighResIntPcmToFloat;
     releasingConditionVariable = new ConditionVariable(true);
+    audioTrackInitRetry =
+        new AudioTrackInitRetry(
+            AUDIO_TRACK_INIT_RETRY_DURATION_MS, AUDIO_TRACK_INIT_RETRY_INTERVAL_MS);
     audioTrackPositionTracker = new AudioTrackPositionTracker(new PositionTrackerListener(),
                                       isLatencyQuirkEnabled); // AMZN_CHANGE_ONELINE
     channelMappingAudioProcessor = new ChannelMappingAudioProcessor();
@@ -633,7 +640,18 @@ public final class DefaultAudioSink implements AudioSink {
     }
 
     if (!isInitialized()) {
-      initialize(presentationTimeUs);
+      long nowMs = SystemClock.elapsedRealtime();
+      if (!audioTrackInitRetry.isAttemptDue(nowMs)) {
+        return false;
+      }
+      try {
+        initialize(presentationTimeUs);
+      } catch (InitializationException e) {
+        audioTrackInitRetry.onFailure(e, nowMs);
+        Log.w(TAG, "Retrying AudioTrack creation: " + e.getMessage());
+        return false;
+      }
+      audioTrackInitRetry.reset();
       if (playing) {
         play();
       }
@@ -843,6 +861,11 @@ public final class DefaultAudioSink implements AudioSink {
         }
       }
     } else if (tunneling) {
+      if (avSyncPresentationTimeUs == C.TIME_END_OF_SOURCE) {
+        avSyncPresentationTimeUs = lastTunnelingAvSyncPresentationTimeUs;
+      } else {
+        lastTunnelingAvSyncPresentationTimeUs = avSyncPresentationTimeUs;
+      }
       Assertions.checkState(avSyncPresentationTimeUs != C.TIME_UNSET);
       bytesWritten = writeNonBlockingWithAvSyncV21(audioTrack, buffer, bytesRemaining,
           avSyncPresentationTimeUs);
@@ -893,7 +916,7 @@ public final class DefaultAudioSink implements AudioSink {
       if (audioProcessorNeedsEndOfStream) {
         audioProcessor.queueEndOfStream();
       }
-      processBuffers(C.TIME_UNSET);
+      processBuffers(C.TIME_END_OF_SOURCE);
       if (!audioProcessor.isEnded()) {
         return false;
       }
@@ -903,7 +926,7 @@ public final class DefaultAudioSink implements AudioSink {
 
     // Finish writing any remaining output to the track.
     if (outputBuffer != null) {
-      writeBuffer(outputBuffer, C.TIME_UNSET);
+      writeBuffer(outputBuffer, C.TIME_END_OF_SOURCE);
       if (outputBuffer != null) {
         return false;
       }
@@ -1109,6 +1132,7 @@ public final class DefaultAudioSink implements AudioSink {
   @Override
   public void flush() {
     log.i("calling flush/reset");
+    audioTrackInitRetry.reset();
     pendingFadeInRamp = true;
     appliedResampleDelta = 0f;
     if (isInitialized()) {
@@ -1135,6 +1159,7 @@ public final class DefaultAudioSink implements AudioSink {
       drainingAudioProcessorIndex = C.INDEX_UNSET;
       avSyncHeader = null;
       bytesUntilNextAvSync = 0;
+      lastTunnelingAvSyncPresentationTimeUs = C.TIME_UNSET;
       startMediaTimeState = START_NOT_SET;
       if (audioTrackPositionTracker.isPlaying()) {
         audioTrack.pause();

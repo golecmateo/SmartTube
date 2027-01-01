@@ -40,6 +40,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.views.BrowseView;
 import com.liskovsoft.smartyoutubetv2.common.misc.AppDataSourceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.BrowseProcessorManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
+import com.liskovsoft.smartyoutubetv2.common.misc.PlaylistState;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.AccountChangeListener;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import com.liskovsoft.mediaserviceinterfaces.data.ItemGroup;
@@ -58,8 +59,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -80,6 +83,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     private final AppDataSourceManager mDataSourcePresenter;
     private final BrowseProcessorManager mBrowseProcessor;
     private final List<Disposable> mActions;
+    private final Set<String> mRequestedPages = new HashSet<>();
     private final Runnable mRefreshSection = this::refresh;
     // Phase L: 500ms DPAD focus-dwell speculative TLS pre-warm (zero view/history pollution).
     private long mLastPrewarmMs;
@@ -131,16 +135,19 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     // Pure-Java BrowseStateSnapshot (~150 KB) allows low-RAM BrowseActivity.finishReally() during
     // fullscreen playback (Activities: 2 -> 1, -20 MB PSS) with 0-network-reload Back restoration.
     private static final long SNAPSHOT_TTL_MS = 15L * 60 * 1_000L;
-    private static final int MAX_SNAPSHOT_GROUPS = 12;
+    private static final int MAX_SNAPSHOT_GROUPS = 32;
     private int mSnapshotSectionId = -1;
     private final List<VideoGroup> mSnapshotGroups = new ArrayList<>();
     private Video mSnapshotSelectedVideo;
     private long mSnapshotSavedAtMs;
+    private long mLastSnapshotRestoredAtMs;
     private boolean mSnapshotRestoreArmed;
 
     public void captureBackSnapshot() {
         if (mCurrentSection != null && mCurrentSection.getId() == mSnapshotSectionId && !mSnapshotGroups.isEmpty()) {
-            mSnapshotSelectedVideo = mCurrentVideo;
+            if (mCurrentVideo != null) {
+                mSnapshotSelectedVideo = mCurrentVideo;
+            }
             mSnapshotSavedAtMs = SystemClock.elapsedRealtime();
             mSnapshotRestoreArmed = true;
         }
@@ -148,6 +155,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     public void invalidateBackSnapshot() {
         mSnapshotRestoreArmed = false;
+        mLastSnapshotRestoredAtMs = 0L;
         mSnapshotGroups.clear();
         mSnapshotSelectedVideo = null;
         mSnapshotSectionId = -1;
@@ -155,7 +163,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private void beginSnapshotForSection(BrowseSection section) {
         mSnapshotRestoreArmed = false;
+        mLastSnapshotRestoredAtMs = 0L;
         mSnapshotGroups.clear();
+        mSnapshotSelectedVideo = null;
         mSnapshotSectionId = section != null ? section.getId() : -1;
     }
 
@@ -167,17 +177,32 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     private boolean tryRestoreFromSnapshot(BrowseSection section) {
-        if (!mSnapshotRestoreArmed || section == null || getView() == null) {
+        if (section == null || getView() == null) {
             return false;
         }
-        mSnapshotRestoreArmed = false;
-        if (section.getId() != mSnapshotSectionId || mSnapshotGroups.isEmpty()) {
+        long nowMs = SystemClock.elapsedRealtime();
+        boolean isDuplicateInitCallback = !mSnapshotRestoreArmed
+                && mLastSnapshotRestoredAtMs > 0L
+                && (nowMs - mLastSnapshotRestoredAtMs) < 1_500L
+                && section.getId() == mSnapshotSectionId
+                && !mSnapshotGroups.isEmpty();
+        if (!mSnapshotRestoreArmed && !isDuplicateInitCallback) {
             return false;
         }
-        if ((SystemClock.elapsedRealtime() - mSnapshotSavedAtMs) > SNAPSHOT_TTL_MS) {
+        if ((nowMs - mSnapshotSavedAtMs) > SNAPSHOT_TTL_MS) {
+            mSnapshotRestoreArmed = false;
+            mLastSnapshotRestoredAtMs = 0L;
             mSnapshotGroups.clear();
             return false;
         }
+        // Only disarm once the matching snapshot section is focused — prevents Leanback's
+        // initial header-0 (Home) callback during activity recreation from disarming a
+        // Subscriptions/History/Shorts/Pinned snapshot and triggering a full network reload!
+        if (section.getId() != mSnapshotSectionId || mSnapshotGroups.isEmpty()) {
+            return false;
+        }
+        mSnapshotRestoreArmed = false;
+        mLastSnapshotRestoredAtMs = nowMs;
         VideoGroup reset = VideoGroup.from(section);
         reset.setAction(VideoGroup.ACTION_REPLACE);
         getView().updateSection(reset);
@@ -542,6 +567,13 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return;
         }
 
+        if (item != null) {
+            mCurrentVideo = item;
+            if (mCurrentSection != null && mCurrentSection.getId() == mSnapshotSectionId) {
+                mSnapshotSelectedVideo = item;
+            }
+        }
+
         // Check that channels new look enabled and we're on the first columnAdd commentMore actions
         if (belongsToChannelUploadsMultiGrid(item)) {
             if (getMainUIData().isUploadsAutoLoadEnabled()) {
@@ -593,6 +625,12 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         VideoGroup group = item.getGroup();
+
+        // The grid of the previous section can still ask for its next page after the switch.
+        // The result would be added to the current section.
+        if (group != null && group.getSection() != null && mCurrentSection != null && group.getSection().getId() != mCurrentSection.getId()) {
+            return;
+        }
 
         continueGroup(group);
     }
@@ -730,6 +768,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     public void refresh(boolean focusOnContent) {
+        mSnapshotRestoreArmed = false;
+        mLastSnapshotRestoredAtMs = 0L;
         updateCurrentSection();
         if (focusOnContent && getView() != null) {
             getView().focusOnContent();
@@ -749,6 +789,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         if (tryRestoreFromSnapshot(mCurrentSection)) {
             Log.d(TAG, "Restored section %s from in-memory snapshot (0 network calls)", mCurrentSection.getTitle());
+            return;
+        }
+
+        // Skip transient header-0 network fetch while a non-zero snapshot section is being restored.
+        if (mSnapshotRestoreArmed && mCurrentSection.getId() != mSnapshotSectionId) {
             return;
         }
 
@@ -1136,14 +1181,20 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return;
         }
 
+        MediaGroup mediaGroup = group.getMediaGroup();
+        String pageKey = mediaGroup != null ? mediaGroup.getNextPageKey() : null;
+
+        // Load every page once. The last page of Watch later points to the first one again.
+        if (pageKey != null && !mRequestedPages.add(pageKey)) {
+            return;
+        }
+
         Log.d(TAG, "continueGroup: start continue group: " + group.getTitle());
 
         // Small amount of items == small load time. Loading bar are useless?
         if (showLoading) {
             getView().showProgressBar(true);
         }
-
-        MediaGroup mediaGroup = group.getMediaGroup();
 
         Observable<MediaGroup> continuation;
 
@@ -1163,6 +1214,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                             getView().showProgressBar(false);
 
                             VideoGroup videoGroup = VideoGroup.from(group, continueGroup);
+                            recordSnapshotGroup(mCurrentSection, videoGroup);
                             getView().updateSection(videoGroup);
                             mBrowseProcessor.process(videoGroup);
 
@@ -1174,6 +1226,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                         },
                         error -> {
                             Log.e(TAG, "continueGroup error: %s", error.getMessage());
+                            mRequestedPages.remove(pageKey); // allow retry
                             if (getView() != null) {
                                 getView().showProgressBar(false);
                             }
@@ -1229,6 +1282,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private void disposeActions() {
         RxHelper.disposeActions(mActions);
+        mRequestedPages.clear();
         Utils.removeCallbacks(mRefreshSection);
         mLastUpdateTimeMs = -1;
         mBrowseProcessor.dispose();
@@ -1448,6 +1502,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     @Override
     public void onAccountChanged(Account account) {
         Log.d(TAG, "On account changed");
+
+        PlaylistState.clear();
+        invalidateBackSnapshot();
 
         if (getView() == null) {
             return;

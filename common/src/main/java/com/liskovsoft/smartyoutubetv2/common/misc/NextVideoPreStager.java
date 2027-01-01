@@ -3,8 +3,10 @@ package com.liskovsoft.smartyoutubetv2.common.misc;
 import android.os.SystemClock;
 import androidx.annotation.Nullable;
 
+import com.google.android.exoplayer2.upstream.PreStagedGopCache;
 import com.google.android.exoplayer2.util.QuartzTelemetryRing;
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaFormat;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.sharedutils.okhttp.OkHttpManager;
@@ -65,11 +67,12 @@ public final class NextVideoPreStager {
      * directly underneath the YouTube /player network RTT!
      */
     public static void igniteEarlyFormatInfo(@Nullable String videoId) {
-        startStagedFetch(videoId, /* preWarmHost= */ true);
+        startStagedFetch(videoId, /* preWarmHost= */ true, /* preStageFirstGop= */ false);
     }
 
     /**
-     * Checks if the current video is within the final 12 s and pre-stages the next queued video once.
+     * Checks if the current video is within the final 12 s and pre-stages the next queued video once
+     * (including net-zero-RAM <= 900 KB first-GOP staging while Video N's buffer drains).
      */
     public static void maybePreStageNext(@Nullable Video currentVideo, long positionMs, long durationMs) {
         if (currentVideo == null || currentVideo.isLive || durationMs <= 20_000L || positionMs <= 0L) {
@@ -83,14 +86,14 @@ public final class NextVideoPreStager {
         if (next == null || next.videoId == null || next.videoId.equals(currentVideo.videoId)) {
             return;
         }
-        startStagedFetch(next.videoId, /* preWarmHost= */ true);
+        startStagedFetch(next.videoId, /* preWarmHost= */ true, /* preStageFirstGop= */ true);
     }
 
     public static void preStageVideoId(@Nullable String videoId) {
-        startStagedFetch(videoId, /* preWarmHost= */ true);
+        startStagedFetch(videoId, /* preWarmHost= */ true, /* preStageFirstGop= */ false);
     }
 
-    private static void startStagedFetch(@Nullable String videoId, boolean preWarmHost) {
+    private static void startStagedFetch(@Nullable String videoId, boolean preWarmHost, boolean preStageFirstGop) {
         if (videoId == null || videoId.isEmpty()) {
             return;
         }
@@ -116,8 +119,13 @@ public final class NextVideoPreStager {
                     .subscribeOn(Schedulers.io())
                     .subscribe(
                             info -> {
-                                if (preWarmHost && info != null) {
-                                    preWarmMediaCdnHostAsync(info.getServerAbrStreamingUrl());
+                                if (info != null) {
+                                    if (preWarmHost) {
+                                        preWarmMediaCdnHostAsync(info.getServerAbrStreamingUrl(), preStageFirstGop);
+                                    }
+                                    if (preStageFirstGop && !info.isLive()) {
+                                        preStageFirstGopAsync(info);
+                                    }
                                 }
                                 subject.onNext(info);
                                 subject.onComplete();
@@ -163,8 +171,11 @@ public final class NextVideoPreStager {
         return null;
     }
 
-    /** Warms DNS for the upcoming SABR googlevideo edge host asynchronously (0 UI thread work). */
-    private static void preWarmMediaCdnHostAsync(@Nullable String sabrUrl) {
+    /**
+     * Warms DNS (and when {@code warmTlsPool} is true, opens a reusable TLS 1.3 socket into
+     * OkHttp's ConnectionPool via HEAD /generate_204) for the upcoming SABR edge host.
+     */
+    private static void preWarmMediaCdnHostAsync(@Nullable String sabrUrl, boolean warmTlsPool) {
         if (sabrUrl == null || sabrUrl.isEmpty()) {
             return;
         }
@@ -173,6 +184,68 @@ public final class NextVideoPreStager {
                 String host = URI.create(sabrUrl).getHost();
                 if (host != null && !host.isEmpty()) {
                     InetAddress.getByName(host);
+                    if (warmTlsPool) {
+                        okhttp3.Request req = new okhttp3.Request.Builder()
+                                .url("https://" + host + "/generate_204")
+                                .head()
+                                .build();
+                        try (okhttp3.Response ignored = OkHttpManager.instance().getClient().newCall(req).execute()) {
+                            // Keeps TLS 1.3 socket warm in OkHttp ConnectionPool for Video N+1's first SABR POST.
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    /**
+     * Net-Zero-RAM First-GOP Pre-Buffer: during Video N's final 12 s draining tail, stages up to
+     * 900 KB of Video N+1's first direct/DASH video init+GOP bytes into {@link PreStagedGopCache}
+     * so transitions open with 0 network RTT when direct URLs are available.
+     */
+    private static void preStageFirstGopAsync(MediaItemFormatInfo info) {
+        java.util.List<MediaFormat> formats = info.getAdaptiveFormats();
+        if (formats == null || formats.isEmpty()) {
+            return;
+        }
+        String candidateUrl = null;
+        for (int i = 0; i < formats.size(); i++) {
+            MediaFormat f = formats.get(i);
+            if (f != null && f.getWidth() > 0 && f.getWidth() <= 1920
+                    && !f.isSr() && !f.isDubPicture()
+                    && f.getUrl() != null && !f.getUrl().isEmpty()) {
+                candidateUrl = f.getUrl();
+                break;
+            }
+        }
+        if (candidateUrl == null) {
+            return;
+        }
+        final String targetUrl = candidateUrl;
+        Schedulers.io().scheduleDirect(() -> {
+            try {
+                okhttp3.Request req = new okhttp3.Request.Builder()
+                        .url(targetUrl)
+                        .header("Range", "bytes=0-" + (PreStagedGopCache.MAX_GOP_BYTES - 1))
+                        .build();
+                try (okhttp3.Response resp = OkHttpManager.instance().getClient().newCall(req).execute()) {
+                    if (!resp.isSuccessful() || resp.body() == null) {
+                        return;
+                    }
+                    java.io.InputStream is = resp.body().byteStream();
+                    byte[] buf = new byte[PreStagedGopCache.MAX_GOP_BYTES];
+                    int total = 0;
+                    while (total < buf.length) {
+                        int n = is.read(buf, total, buf.length - total);
+                        if (n <= 0) {
+                            break;
+                        }
+                        total += n;
+                    }
+                    if (total > 0) {
+                        PreStagedGopCache.put(targetUrl, buf, total);
+                    }
                 }
             } catch (Throwable ignored) {
             }
@@ -203,6 +276,7 @@ public final class NextVideoPreStager {
     }
 
     public static void cancel() {
+        PreStagedGopCache.clear();
         synchronized (LOCK) {
             RxHelper.disposeActions(sStagedDisposable);
             sStagedDisposable = null;

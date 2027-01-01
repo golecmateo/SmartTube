@@ -25,6 +25,8 @@ public final class QuartzTelemetryRing {
   private final AtomicInteger sabrHedgeWins = new AtomicInteger();
   private final AtomicInteger sabrTemplateHits = new AtomicInteger();
   private final AtomicInteger preSurfaceHits = new AtomicInteger();
+  private final AtomicInteger preGopHits = new AtomicInteger();
+  private final AtomicInteger audioLeadThrottles = new AtomicInteger();
   private final AtomicInteger fastKeyframeSeeks = new AtomicInteger();
   private volatile boolean asyncVideoActive;
   private volatile float lastResampleRatio = 1.0f;
@@ -99,8 +101,24 @@ public final class QuartzTelemetryRing {
     preSurfaceHits.incrementAndGet();
   }
 
+  public void recordPreGopHit() {
+    preGopHits.incrementAndGet();
+  }
+
+  public void recordAudioLeadThrottle() {
+    audioLeadThrottles.incrementAndGet();
+  }
+
   public void recordFastKeyframeSeek() {
     fastKeyframeSeeks.incrementAndGet();
+  }
+
+  public int getPreGopHits() {
+    return preGopHits.get();
+  }
+
+  public int getAudioLeadThrottles() {
+    return audioLeadThrottles.get();
   }
 
   public int getSabrHeaderTableHits() {
@@ -200,6 +218,8 @@ public final class QuartzTelemetryRing {
     sabrHedgeWins.set(0);
     sabrTemplateHits.set(0);
     preSurfaceHits.set(0);
+    preGopHits.set(0);
+    audioLeadThrottles.set(0);
     fastKeyframeSeeks.set(0);
     asyncVideoActive = false;
     lastResampleRatio = 1.0f;
@@ -216,6 +236,8 @@ public final class QuartzTelemetryRing {
         + ", sabrTplHits=" + sabrTemplateHits.get()
         + ", hedgeWins=" + sabrHedgeWins.get()
         + ", preSurfHits=" + preSurfaceHits.get()
+        + ", preGopHits=" + preGopHits.get()
+        + ", audThrottle=" + audioLeadThrottles.get()
         + ", fastSeeks=" + fastKeyframeSeeks.get()
         + ", api35Batch=" + api35BatchesQueued.get()
         + ", asyncVid=" + asyncVideoActive

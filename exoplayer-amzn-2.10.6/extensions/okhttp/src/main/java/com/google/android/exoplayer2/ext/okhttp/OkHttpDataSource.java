@@ -26,6 +26,7 @@ import com.google.android.exoplayer2.upstream.BaseDataSource;
 import com.google.android.exoplayer2.upstream.DataSourceException;
 import com.google.android.exoplayer2.upstream.DataSpec;
 import com.google.android.exoplayer2.upstream.HttpDataSource;
+import com.google.android.exoplayer2.upstream.PreStagedGopCache;
 import com.google.android.exoplayer2.util.Assertions;
 import com.google.android.exoplayer2.util.Predicate;
 import com.google.android.exoplayer2.util.Util;
@@ -177,6 +178,19 @@ public class OkHttpDataSource extends BaseDataSource implements HttpDataSource {
         dataSpec.httpMethod == DataSpec.HTTP_METHOD_POST
             && dataSpec.httpBody != null
             && dataSpec.httpBody.length > 0;
+    if (!isSabrPost) {
+      PreStagedGopCache.Slice cachedSlice =
+          PreStagedGopCache.consumeSlice(dataSpec.uri.toString(), dataSpec.position, dataSpec.length);
+      if (cachedSlice != null) {
+        this.response = null;
+        this.responseByteStream = cachedSlice.stream;
+        this.bytesToSkip = 0;
+        this.bytesToRead = cachedSlice.length;
+        this.opened = true;
+        transferStarted(dataSpec);
+        return this.bytesToRead;
+      }
+    }
     try {
       this.response = HedgedSabrTransport.executeWithHedge(callFactory, request, isSabrPost);
       response = this.response;

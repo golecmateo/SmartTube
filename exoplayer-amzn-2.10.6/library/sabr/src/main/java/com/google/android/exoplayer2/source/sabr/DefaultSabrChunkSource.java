@@ -166,6 +166,7 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
     private long liveEdgeTimeUs;
 
     @Nullable private final SabrStream sabrStream;
+    @Nullable private SabrMuxedSessionCoordinator sessionCoordinator;
     /**
      * By format, the media header whose segment start was last recorded (see recordSegmentStart)
      */
@@ -332,6 +333,10 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
     /**
      * Of a live stream with segments of up to 2 s: the next ones are asked for while the player loads one (see SabrLivePrefetcher)
      */
+    /* package */ void setSessionCoordinator(@Nullable SabrMuxedSessionCoordinator coordinator) {
+        this.sessionCoordinator = coordinator;
+    }
+
     /* package */ void enableLivePrefetch(DataSource.Factory dataSourceFactory, @Nullable TransferListener transferListener) {
         if (sabrStream != null && manifest.isLive()
                 && manifest.liveSegmentTargetDurationSec <= SabrLivePrefetcher.MAX_SEGMENT_DURATION_SEC) {
@@ -428,6 +433,15 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
         }
 
         long bufferedDurationUs = loadPositionUs - playbackPositionUs;
+        if (sessionCoordinator != null && !manifest.isLive()) {
+            sessionCoordinator.updateTrackBuffer(trackType, loadPositionUs, playbackPositionUs);
+            if (trackType == C.TRACK_TYPE_AUDIO
+                    && bufferedDurationUs > 2_000_000L
+                    && sessionCoordinator.shouldThrottleAudioLead()) {
+                com.google.android.exoplayer2.util.QuartzTelemetryRing.getInstance().recordAudioLeadThrottle();
+                return;
+            }
+        }
         long timeToLiveEdgeUs = resolveTimeToLiveEdgeUs(playbackPositionUs);
         long presentationPositionUs =
                 C.msToUs(manifest.availabilityStartTimeMs)

@@ -129,6 +129,7 @@ public class PlayerTweaksData implements ProfileChangeListener {
     private boolean mIsAudioOnlyModeEnabled;
     private boolean mIsFrameStepWhenPausedEnabled;
     private boolean mIsAutoplayMusicOnlyEnabled;
+    private boolean mIsBlockAiVideoVariantsEnabled;
     private final Runnable mPersistDataInt = this::persistDataInt;
 
     private PlayerTweaksData(Context context) {
@@ -886,6 +887,21 @@ public class PlayerTweaksData implements ProfileChangeListener {
         persistData();
     }
 
+    public boolean isBlockAiVideoVariantsEnabled() {
+        return mIsBlockAiVideoVariantsEnabled;
+    }
+
+    public void setBlockAiVideoVariantsEnabled(boolean enable) {
+        mIsBlockAiVideoVariantsEnabled = enable;
+        syncAiVideoBlockerFlag(enable);
+        persistData();
+    }
+
+    private static void syncAiVideoBlockerFlag(boolean enable) {
+        com.google.android.exoplayer2.source.sabr.manifest.SabrManifestParser.sBlockAiVideoVariants = enable;
+        com.google.android.exoplayer2.source.dash.manifest.DashManifestParser2.sBlockAiVideoVariants = enable;
+    }
+
     private void restoreData() {
         String data = mPrefs.getProfileData(VIDEO_PLAYER_TWEAKS_DATA);
 
@@ -979,6 +995,8 @@ public class PlayerTweaksData implements ProfileChangeListener {
         mIsAudioOnlyModeEnabled = Helpers.parseBoolean(split, 78, false);
         mIsFrameStepWhenPausedEnabled = Helpers.parseBoolean(split, 79, true);
         mIsAutoplayMusicOnlyEnabled = Helpers.parseBoolean(split, 80, false);
+        mIsBlockAiVideoVariantsEnabled = Helpers.parseBoolean(split, 81, true);
+        syncAiVideoBlockerFlag(mIsBlockAiVideoVariantsEnabled);
 
         updateDefaultValues();
     }
@@ -1012,7 +1030,8 @@ public class PlayerTweaksData implements ProfileChangeListener {
                 mIsExcludeSubGroupChannelsEnabled, mIsSlimIconRailEnabled, mIsChatSideBySideEnabled,
                 mIsAutoRemoveWatchLaterEnabled, mIsAutoMuteProfanityEnabled, mIsEnhancedCaptionsEnabled,
                 mIsSidebarGroupsCollapsed, mIsNightModeAudioEnabled,
-                mIsAudioOnlyModeEnabled, mIsFrameStepWhenPausedEnabled, mIsAutoplayMusicOnlyEnabled
+                mIsAudioOnlyModeEnabled, mIsFrameStepWhenPausedEnabled, mIsAutoplayMusicOnlyEnabled,
+                mIsBlockAiVideoVariantsEnabled
                 ));
     }
 

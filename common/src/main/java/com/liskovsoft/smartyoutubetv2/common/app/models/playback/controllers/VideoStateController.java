@@ -40,6 +40,8 @@ public class VideoStateController extends BasePlayerController {
     private long mNewVideoTimeMs;
     @Nullable
     private Boolean mRestoreLiveEdge;
+    private final com.liskovsoft.smartyoutubetv2.common.misc.SleepTimerFadeController mSleepFade =
+            new com.liskovsoft.smartyoutubetv2.common.misc.SleepTimerFadeController();
     private long mSleepTimerStartMs;
     private final LiveEdgeCatchupController mLiveEdgeCatchup = new LiveEdgeCatchupController();
     private boolean mApplyingLiveCatchup;
@@ -135,6 +137,8 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onEngineReleased() {
+        mSleepFade.cancelAndRestore(getPlayer(), getActivity());
+
         if (getPlayer() == null) {
             return;
         }
@@ -149,6 +153,7 @@ public class VideoStateController extends BasePlayerController {
     @Override
     public boolean onKeyDown(int keyCode) {
         mSleepTimerStartMs = System.currentTimeMillis();
+        mSleepFade.cancelAndRestore(getPlayer(), getActivity());
 
         // Remove error msg if needed
         if (getPlayer() != null && getPlayerData().getSleepTimerHours() > 0) {
@@ -203,17 +208,38 @@ public class VideoStateController extends BasePlayerController {
         }
 
         float sleepHours = getPlayerData().getSleepTimerHours();
-        if (sleepHours > 0 && System.currentTimeMillis() - mSleepTimerStartMs > sleepHours * 60 * 60 * 1_000) {
-            getPlayer().setPlayWhenReady(false);
-            getPlayer().setTitle(getContext().getString(R.string.player_sleep_timer)
-                    + " (" + getContext().getResources().getQuantityString(R.plurals.hours, (int) sleepHours, Helpers.toString(sleepHours)) + ")");
-            getPlayer().showOverlay(true);
-            // #6447: Explicitly clear FLAG_KEEP_SCREEN_ON so TV enters standby cleanly (prevents all-night OLED burn-in).
-            if (getActivity() != null && getActivity().getWindow() != null) {
-                getActivity().getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            }
-            Helpers.enableScreensaver(getActivity());
+        if (sleepHours <= 0f) {
+            mSleepFade.cancelAndRestore(getPlayer(), getActivity());
+            return;
         }
+
+        long sleepDurationMs = (long) (sleepHours * 60f * 60f * 1_000f);
+        long deadlineMs = mSleepTimerStartMs + sleepDurationMs;
+        long remainingMs = deadlineMs - System.currentTimeMillis();
+
+        if (remainingMs <= 0L) {
+            finishSleepTimer(sleepHours);
+        } else if (remainingMs <= com.liskovsoft.smartyoutubetv2.common.misc.SleepTimerFadeController.FADE_WINDOW_MS
+                && !mSleepFade.isFading()
+                && getPlayer().isPlaying()) {
+            mSleepFade.startFade(deadlineMs, getPlayer(), getActivity(), () -> finishSleepTimer(sleepHours));
+        }
+    }
+
+    private void finishSleepTimer(float sleepHours) {
+        if (getPlayer() == null) {
+            return;
+        }
+        mSleepFade.cancelAndRestore(getPlayer(), getActivity());
+        getPlayer().setPlayWhenReady(false);
+        getPlayer().setTitle(getContext().getString(R.string.player_sleep_timer)
+                + " (" + getContext().getResources().getQuantityString(R.plurals.hours, (int) sleepHours, Helpers.toString(sleepHours)) + ")");
+        getPlayer().showOverlay(true);
+        // #6447: Explicitly clear FLAG_KEEP_SCREEN_ON so TV enters standby cleanly (prevents all-night OLED burn-in).
+        if (getActivity() != null && getActivity().getWindow() != null) {
+            getActivity().getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        Helpers.enableScreensaver(getActivity());
     }
 
     @Override

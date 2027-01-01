@@ -41,6 +41,15 @@ import java.util.TreeSet;
 
 public class SabrManifestParser {
     private static final String TAG = SabrManifestParser.class.getSimpleName();
+    public static volatile boolean sBlockAiVideoVariants = true;
+
+    public static boolean shouldSkipAiVideoFormat(@Nullable MediaFormat format, boolean hasNativeVideo) {
+        return sBlockAiVideoVariants
+                && hasNativeVideo
+                && format != null
+                && format.getWidth() > 0
+                && (format.isSr() || format.isDubPicture());
+    }
     private int mId;
     private static final String NULL_INDEX_RANGE = "0-0";
     private static final String NULL_CONTENT_LENGTH = "0";
@@ -224,8 +233,24 @@ public class SabrManifestParser {
         long durationMs = getDurationMs(formatInfo);
         List<AdaptationSet> adaptationSets = new ArrayList<>();
 
+        Set<MediaFormat> cutShort = MediaFormatUtils.getCutShort(formatInfo.getAdaptiveFormats(),
+                formatInfo.isLive() ? null : formatInfo.getLengthSeconds());
+
+        boolean hasNativeVideo = false;
+        if (sBlockAiVideoVariants) {
+            for (MediaFormat format : formatInfo.getAdaptiveFormats()) {
+                if (format != null && !cutShort.contains(format)
+                        && format.getWidth() > 0 && !format.isSr() && !format.isDubPicture()) {
+                    hasNativeVideo = true;
+                    break;
+                }
+            }
+        }
+
         for (MediaFormat format : formatInfo.getAdaptiveFormats()) {
-            append(format);
+            if (!cutShort.contains(format) && !shouldSkipAiVideoFormat(format, hasNativeVideo)) {
+                append(format);
+            }
         }
 
         if (formatInfo.getSubtitles() != null) {
@@ -521,6 +546,7 @@ public class SabrManifestParser {
         String label = mediaFormat.getQualityLabel();
         boolean isDrc = mediaFormat.isDrc();
         boolean isVb = mediaFormat.isVb();
+        boolean isSr = mediaFormat.isSr();
         long lastModified = Helpers.parseLong(mediaFormat.getLmt());
         String drmSchemeType = null;
         ArrayList<SchemeData> drmSchemeDatas = new ArrayList<>();
@@ -542,6 +568,7 @@ public class SabrManifestParser {
                         codecs,
                         isDrc,
                         isVb,
+                        isSr,
                         lastModified);
 
         if (!TextUtils.isEmpty(mediaFormat.getXtags())
@@ -588,6 +615,7 @@ public class SabrManifestParser {
         String label = sub.getName();
         boolean isDrc = false;
         boolean isVb = false;
+        boolean isSr = false;
         long lastModified = Format.NO_VALUE;
         String drmSchemeType = null;
         ArrayList<SchemeData> drmSchemeDatas = new ArrayList<>();
@@ -611,6 +639,7 @@ public class SabrManifestParser {
                         codecs,
                         isDrc,
                         isVb,
+                        isSr,
                         lastModified);
 
         SegmentBase segmentBase = new SingleSegmentBase();
@@ -659,6 +688,7 @@ public class SabrManifestParser {
             String codecs,
             boolean isDrc,
             boolean isVb,
+            boolean isSr,
             long lastModified) {
         String sampleMimeType = getSampleMimeType(containerMimeType, codecs);
         if (sampleMimeType != null) {
@@ -677,6 +707,7 @@ public class SabrManifestParser {
                         /* initializationData= */ null,
                         selectionFlags,
                         roleFlags,
+                        isSr,
                         lastModified);
             } else if (MimeTypes.isAudio(sampleMimeType)) {
                 return Format.createAudioContainerFormat(

@@ -259,6 +259,20 @@ public final class DebugInfoManager implements Runnable, Player.EventListener {
                 .append(DeviceHelpers.getAllocatedHeapMemoryMB()).append('/')
                 .append(DeviceHelpers.getMaxHeapMemoryMB()).append("MB");
         appendRow("Engine health", mHealthSb.toString());
+
+        // Zero-alloc live QuartzEngine telemetry line (strictly 1 Hz while Stats overlay is ON).
+        com.google.android.exoplayer2.util.QuartzTelemetryRing ring =
+                com.google.android.exoplayer2.util.QuartzTelemetryRing.getInstance();
+        mHealthSb.setLength(0);
+        mHealthSb.append("VSync p99 \u2264").append(ring.estimateVsyncP99Us()).append("us")
+                .append(" \u00B7 OMX ").append(ring.getOmxCachedInputHits())
+                .append(" \u00B7 30Hz ").append(ring.getDualFrameBursts())
+                .append(" \u00B7 HAL ").append(ring.getHalOutliersRejected())
+                .append(" \u00B7 SABR ").append(ring.getSabrHeaderTableHits())
+                .append('/').append(ring.getSabrTemplateHits())
+                .append(" \u00B7 pre ").append(ring.getPreSurfaceHits())
+                .append('/').append(ring.getPreGopHits());
+        appendRow("QuartzEngine", mHealthSb.toString());
     }
 
     private void appendVideoInfo() {

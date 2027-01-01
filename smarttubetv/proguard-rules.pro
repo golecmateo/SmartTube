@@ -93,7 +93,6 @@
 -dontwarn com.eclipsesource.v8.**
 -dontwarn net.minidev.**
 -dontwarn org.apache.commons.**
--dontwarn com.stfalcon.chatkit.**
 -dontwarn io.reactivex.**
 -dontwarn okio.**
 -dontwarn okhttp3.**

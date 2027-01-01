@@ -56,6 +56,9 @@ public final class QuickTogglesPresenter extends BasePresenter<Void> {
         toggles.add(UiOptionItem.from(ctx.getString(R.string.player_autoplay_music_only),
                 o -> tweaks.setAutoplayMusicOnlyEnabled(o.isSelected()),
                 tweaks.isAutoplayMusicOnlyEnabled()));
+        toggles.add(UiOptionItem.from(ctx.getString(R.string.player_block_ai_video_variants),
+                o -> tweaks.setBlockAiVideoVariantsEnabled(o.isSelected()),
+                tweaks.isBlockAiVideoVariantsEnabled()));
         toggles.add(UiOptionItem.from(ctx.getString(R.string.feed_hygiene_hide_shorts_everywhere),
                 o -> hygiene.setHideShortsEverywhereEnabled(o.isSelected()),
                 hygiene.isHideShortsEverywhereEnabled()));

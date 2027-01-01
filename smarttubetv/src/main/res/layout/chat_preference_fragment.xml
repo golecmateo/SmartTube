@@ -50,23 +50,14 @@
     <!--    android:paddingEnd="56dp"-->
     <!--    android:visibility="gone" />-->
 
-    <com.stfalcon.chatkit.messages.MessagesList
+    <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/messagesList"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        app:textAutoLink="web"
-        app:showIncomingTime="false"
-        app:isMessageFocusable="true"
-        app:incomingBubblePaddingLeft="10sp"
-        app:incomingBubblePaddingRight="10sp"
-        app:incomingBubblePaddingTop="0sp"
-        app:incomingBubblePaddingBottom="0sp"
-        app:incomingAvatarWidth="30dp"
-        app:incomingAvatarHeight="30dp"
-        app:incomingDefaultBubbleColor="@color/comments_bg"
-        app:incomingDefaultBubbleSelectedColor="@color/comments_bg_pressed"
-        app:incomingDefaultBubblePressedColor="@color/comments_bg_pressed"
-        app:incomingTextColor="@color/white"
+        android:clipToPadding="false"
+        android:paddingTop="4dp"
+        android:paddingBottom="8dp"
+        android:descendantFocusability="afterDescendants"
         />
 
 </LinearLayout>

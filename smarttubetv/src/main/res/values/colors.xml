@@ -9,6 +9,7 @@
     <color name="fastlane_background">#0096a6</color>
     <color name="fastlane_background_dark">#004B53</color>
     <color name="default_light_grey">#343434</color>
+    <color name="gray">#333333</color>
     <color name="search_opaque">#0096a6</color>
     <color name="search_opaque_yellow">#ffaa3f</color>
 

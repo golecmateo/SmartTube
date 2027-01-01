@@ -295,9 +295,10 @@ public final class FlatVideoCardView extends View {
         mTokens = styleData.getTokens();
         mCanvasMaskColor = styleData.isOledBlackCanvas() ? mTokens.canvas : windowBgFallback;
 
+        float cardScale = com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData.instance(getContext()).getCardScale();
         boolean compact = (mSkin == CardStyleData.SKIN_COMPACT_DENSE);
-        mTitlePaint.setTextSize((compact ? 12.5f : 13.5f) * mDensity);
-        mSubtitlePaint.setTextSize((compact ? 10.5f : 11.5f) * mDensity);
+        mTitlePaint.setTextSize((compact ? 12.5f : 13.5f) * mDensity * cardScale);
+        mSubtitlePaint.setTextSize((compact ? 10.5f : 11.5f) * mDensity * cardScale);
 
         mFocusRingPaint.setColor(mTokens.accent);
         mProgressFillPaint.setColor(mTokens.accent);

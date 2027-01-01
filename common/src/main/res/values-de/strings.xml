@@ -819,6 +819,8 @@
     <string name="feed_hygiene_clear_not_interested">„Kein Interesse“-Liste leeren</string>
     <string name="account_copy_settings_to">Aktuelle Einstellungen in Konto kopieren</string>
     <string name="player_jump_most_replayed">Zum meistgespielten Höhepunkt springen</string>
+    <string name="player_block_ai_video_variants">KI-Super-Resolution &amp; KI-synchronisiertes Video blockieren</string>
+    <string name="sleep_timer_fading">Sleep-Timer: Blendet aus (%ss)…</string>
     <plurals name="hours">
         <item quantity="one">%s Stunde</item>
         <item quantity="other">%s Stunden</item>

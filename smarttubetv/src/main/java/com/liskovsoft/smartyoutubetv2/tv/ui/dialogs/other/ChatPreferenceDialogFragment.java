@@ -8,17 +8,16 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.Nullable;
 import androidx.preference.DialogPreference;
+import androidx.recyclerview.widget.RecyclerView;
 import com.bumptech.glide.Glide;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.preference.LeanbackPreferenceDialogFragment;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.chat.ChatItemMessage;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.chat.TvMessagesAdapter;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
-import com.stfalcon.chatkit.messages.MessagesList;
-import com.stfalcon.chatkit.messages.MessagesListAdapter;
 
 public class ChatPreferenceDialogFragment extends LeanbackPreferenceDialogFragment {
-    private static final String SENDER_ID = ChatPreferenceDialogFragment.class.getSimpleName();
     private boolean mIsTransparent;
     private ChatReceiver mChatReceiver;
     private CharSequence mDialogTitle;
@@ -27,8 +26,7 @@ public class ChatPreferenceDialogFragment extends LeanbackPreferenceDialogFragme
         final Bundle args = new Bundle(1);
         args.putString(ARG_KEY, key);
 
-        final ChatPreferenceDialogFragment
-                fragment = new ChatPreferenceDialogFragment();
+        final ChatPreferenceDialogFragment fragment = new ChatPreferenceDialogFragment();
         fragment.setArguments(args);
         fragment.mChatReceiver = chatReceiver;
 
@@ -48,23 +46,24 @@ public class ChatPreferenceDialogFragment extends LeanbackPreferenceDialogFragme
     @Nullable
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
-        final View view = inflater.inflate(R.layout.chat_preference_fragment, container,
-                false);
+        final View view = inflater.inflate(R.layout.chat_preference_fragment, container, false);
 
         final CharSequence title = mDialogTitle;
         if (!TextUtils.isEmpty(title)) {
-            final TextView titleView = (TextView) view.findViewById(R.id.decor_title);
+            final TextView titleView = view.findViewById(R.id.decor_title);
             titleView.setText(title);
         }
 
-        MessagesList messagesList = (MessagesList) view.findViewById(R.id.messagesList);
-        MessagesListAdapter<ChatItemMessage> adapter = new MessagesListAdapter<>(SENDER_ID, (imageView, url, payload) ->
-                Glide.with(view.getContext())
-                    .load(url)
-                    .apply(ViewUtil.glideOptions())
-                    .circleCrop() // resize image
-                    .into(imageView));
-        messagesList.setAdapter(adapter);
+        RecyclerView messagesList = view.findViewById(R.id.messagesList);
+        TvMessagesAdapter adapter = new TvMessagesAdapter(
+                (imageView, url) -> Glide.with(view.getContext())
+                        .load(url)
+                        .apply(ViewUtil.glideOptions())
+                        .circleCrop()
+                        .into(imageView),
+                true, false, 30);
+        adapter.setMaxItemsCount(120);
+        adapter.attachTo(messagesList, true);
 
         if (mChatReceiver != null) {
             mChatReceiver.setCallback(chatItem -> adapter.addToStart(ChatItemMessage.from(chatItem), true));

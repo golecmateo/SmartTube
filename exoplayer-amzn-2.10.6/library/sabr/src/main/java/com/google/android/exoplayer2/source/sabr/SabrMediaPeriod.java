@@ -62,6 +62,7 @@ final class SabrMediaPeriod
     private final Allocator allocator;
     private final CompositeSequenceableLoaderFactory compositeSequenceableLoaderFactory;
     private final PlayerEmsgHandler playerEmsgHandler;
+    private final SabrMuxedSessionCoordinator sessionCoordinator = new SabrMuxedSessionCoordinator();
     private final IdentityHashMap<ChunkSampleStream<SabrChunkSource>, PlayerTrackEmsgHandler>
             trackEmsgHandlerBySampleStream;
 
@@ -587,6 +588,9 @@ final class SabrMediaPeriod
                         embeddedCea608TrackFormats,
                         trackPlayerEmsgHandler,
                         transferListener);
+        if (chunkSource instanceof DefaultSabrChunkSource) {
+            ((DefaultSabrChunkSource) chunkSource).setSessionCoordinator(sessionCoordinator);
+        }
         ChunkSampleStream<SabrChunkSource> stream =
                 new ChunkSampleStream<>(
                         trackGroupInfo.trackType,

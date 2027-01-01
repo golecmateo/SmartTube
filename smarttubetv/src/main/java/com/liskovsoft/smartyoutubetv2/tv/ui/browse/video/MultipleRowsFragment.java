@@ -59,6 +59,7 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
     private VideoCardPresenter mCardPresenter;
     private ShortsCardPresenter mShortsPresenter;
     private int mSelectedRowIndex = -1;
+    @Nullable private Video mPendingSelectedVideo;
     private ChannelHeaderCallback mChannelHeaderCallback;
 
     @Override
@@ -314,6 +315,13 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
     }
 
     private void restorePosition() {
+        if (mPendingSelectedVideo != null) {
+            if (trySelectVideo(mPendingSelectedVideo)) {
+                mPendingSelectedVideo = null;
+                mSelectedRowIndex = -1;
+                return;
+            }
+        }
         setPosition(mSelectedRowIndex);
 
         // Maybe we don't need to load next group since all rows already fetched?
@@ -340,7 +348,34 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
 
     @Override
     public void selectItem(Video item) {
-        // NOP
+        if (item == null) {
+            return;
+        }
+        mPendingSelectedVideo = item;
+        if (trySelectVideo(item)) {
+            mPendingSelectedVideo = null;
+        }
+    }
+
+    private boolean trySelectVideo(Video item) {
+        if (mRowsAdapter == null || item == null) {
+            return false;
+        }
+        for (int rowIdx = 0; rowIdx < mRowsAdapter.size(); rowIdx++) {
+            Object row = mRowsAdapter.get(rowIdx);
+            if (!(row instanceof ListRow)) {
+                continue;
+            }
+            Object rowAdapter = ((ListRow) row).getAdapter();
+            if (rowAdapter instanceof VideoGroupObjectAdapter) {
+                int colIdx = ((VideoGroupObjectAdapter) rowAdapter).indexOfAlt(item);
+                if (colIdx >= 0) {
+                    setSelectedPosition(rowIdx, false, new ListRowPresenter.SelectItemViewHolderTask(colIdx));
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

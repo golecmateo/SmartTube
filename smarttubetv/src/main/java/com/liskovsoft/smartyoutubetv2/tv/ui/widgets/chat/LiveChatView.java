@@ -9,17 +9,15 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.RecyclerView;
 import com.bumptech.glide.Glide;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
-import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
-import com.stfalcon.chatkit.messages.MessagesListAdapter;
 
-public class LiveChatView extends com.stfalcon.chatkit.messages.MessagesList {
-    private static final String SENDER_ID = LiveChatView.class.getSimpleName();
+public class LiveChatView extends RecyclerView {
     private ChatReceiver mChatReceiver;
-    private MessagesListAdapter<ChatItemMessage> mAdapter;
+    private TvMessagesAdapter mAdapter;
 
     public LiveChatView(Context context) {
         super(context);
@@ -64,14 +62,15 @@ public class LiveChatView extends com.stfalcon.chatkit.messages.MessagesList {
             // #5852 / #4702: Bounded 60-item ring; skip Glide avatar loads on low-RAM TVs (text-only authors).
             ActivityManager am = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
             boolean lowRam = am != null && Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice();
-            mAdapter = new MessagesListAdapter<>(SENDER_ID, lowRam ? null : (imageView, url, payload) ->
+            TvMessagesAdapter.AvatarLoader loader = lowRam ? null : (imageView, url) ->
                     Glide.with(getContext())
                             .load(url)
                             .apply(ViewUtil.glideOptions())
-                            .circleCrop() // resize image
-                            .into(imageView));
+                            .circleCrop()
+                            .into(imageView);
+            mAdapter = new TvMessagesAdapter(loader, false, true, 20);
             mAdapter.setMaxItemsCount(60);
-            setAdapter(mAdapter);
+            mAdapter.attachTo(this, true);
         }
 
         mChatReceiver.setCallback(chatItem -> mAdapter.addToStart(ChatItemMessage.from(chatItem), true));
@@ -84,6 +83,6 @@ public class LiveChatView extends com.stfalcon.chatkit.messages.MessagesList {
             gravity = Gravity.LEFT;
         }
 
-        ((FrameLayout.LayoutParams)((ViewGroup) getParent()).getLayoutParams()).gravity = gravity;
+        ((FrameLayout.LayoutParams) ((ViewGroup) getParent()).getLayoutParams()).gravity = gravity;
     }
 }

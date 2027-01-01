@@ -33,6 +33,15 @@ import java.util.TreeSet;
 
 public class DashManifestParser2 {
     private static final String TAG = DashManifestParser2.class.getSimpleName();
+    public static volatile boolean sBlockAiVideoVariants = true;
+
+    public static boolean shouldSkipAiVideoFormat(MediaFormat format, boolean hasNativeVideo) {
+        return sBlockAiVideoVariants
+                && hasNativeVideo
+                && format != null
+                && format.getWidth() > 0
+                && (format.isSr() || format.isDubPicture());
+    }
     private int mId;
     private static final String NULL_INDEX_RANGE = "0-0";
     private static final String NULL_CONTENT_LENGTH = "0";
@@ -100,8 +109,20 @@ public class DashManifestParser2 {
         long durationMs = getDurationMs(formatInfo);
         List<AdaptationSet> adaptationSets = new ArrayList<>();
 
+        boolean hasNativeVideo = false;
+        if (sBlockAiVideoVariants) {
+            for (MediaFormat format : formatInfo.getAdaptiveFormats()) {
+                if (format != null && format.getWidth() > 0 && !format.isSr() && !format.isDubPicture()) {
+                    hasNativeVideo = true;
+                    break;
+                }
+            }
+        }
+
         for (MediaFormat format : formatInfo.getAdaptiveFormats()) {
-            append(format);
+            if (!shouldSkipAiVideoFormat(format, hasNativeVideo)) {
+                append(format);
+            }
         }
 
         if (formatInfo.getSubtitles() != null) {
@@ -364,6 +385,7 @@ public class DashManifestParser2 {
         String label = mediaFormat.getQualityLabel();
         boolean isDrc = mediaFormat.isDrc();
         boolean isVb = mediaFormat.isVb();
+        boolean isSr = mediaFormat.isSr();
         long lastModified = Helpers.parseLong(mediaFormat.getLmt());
         String drmSchemeType = null;
         ArrayList<SchemeData> drmSchemeDatas = new ArrayList<>();
@@ -385,6 +407,7 @@ public class DashManifestParser2 {
                         codecs,
                         isDrc,
                         isVb,
+                        isSr,
                         lastModified);
 
         SegmentBase segmentBase = null;
@@ -422,6 +445,7 @@ public class DashManifestParser2 {
         String label = null;
         boolean isDrc = false;
         boolean isVb = false;
+        boolean isSr = false;
         long lastModified = Format.NO_VALUE;
         String drmSchemeType = null;
         ArrayList<SchemeData> drmSchemeDatas = new ArrayList<>();
@@ -445,6 +469,7 @@ public class DashManifestParser2 {
                         codecs,
                         isDrc,
                         isVb,
+                        isSr,
                         lastModified);
 
         SegmentBase segmentBase = new SingleSegmentBase();
@@ -494,6 +519,7 @@ public class DashManifestParser2 {
             String codecs,
             boolean isDrc,
             boolean isVb,
+            boolean isSr,
             long lastModified) {
         String sampleMimeType = getSampleMimeType(containerMimeType, codecs);
         if (sampleMimeType != null) {
@@ -512,6 +538,7 @@ public class DashManifestParser2 {
                         /* initializationData= */ null,
                         selectionFlags,
                         roleFlags,
+                        isSr,
                         lastModified);
             } else if (MimeTypes.isAudio(sampleMimeType)) {
                 return Format.createAudioContainerFormat(
