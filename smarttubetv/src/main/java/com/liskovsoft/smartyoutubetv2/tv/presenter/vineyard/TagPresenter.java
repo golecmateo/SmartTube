@@ -1,59 +1,67 @@
 package com.liskovsoft.smartyoutubetv2.tv.presenter.vineyard;
 
-import android.os.Build.VERSION;
+import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.view.ViewGroup;
 
-import androidx.core.content.ContextCompat;
-import com.liskovsoft.sharedutils.helpers.Helpers;
-import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
-import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.search.vineyard.Tag;
 import com.liskovsoft.smartyoutubetv2.common.app.models.search.vineyard.User;
+import com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens;
+import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.LongClickPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.vineyard.TagCardView;
 
+/**
+ * Unified Search history and suggestion chip presenter matching the matte-graphite design system.
+ */
 public class TagPresenter extends LongClickPresenter {
-    private static int sDefaultBackgroundColor;
-    private static int sDefaultTextColor;
-    private static int sSelectedBackgroundColor;
-    private static int sSelectedTextColor;
 
     @Override
     public ViewHolder onCreateViewHolder(ViewGroup parent) {
-        sDefaultBackgroundColor =
-                ContextCompat.getColor(parent.getContext(), Helpers.getThemeAttr(parent.getContext(), R.attr.cardDefaultBackground));
-        sDefaultTextColor =
-                ContextCompat.getColor(parent.getContext(), R.color.card_default_text);
-        sSelectedBackgroundColor =
-                ContextCompat.getColor(parent.getContext(), R.color.card_selected_background_white);
-        sSelectedTextColor =
-                ContextCompat.getColor(parent.getContext(), R.color.card_selected_text_grey);
+        Context ctx = parent.getContext();
+        float d = ctx.getResources().getDisplayMetrics().density;
+        ThemeTokens tokens = CardStyleData.instance(ctx).getTokens();
 
-        TagCardView cardView = new TagCardView(parent.getContext()) {
+        TagCardView cardView = new TagCardView(ctx) {
             @Override
             public void setSelected(boolean selected) {
-                updateCardBackgroundColor(this, selected);
-                updateCardTextColor(this, selected);
+                ThemeTokens live = CardStyleData.instance(getContext()).getTokens();
+                setTextColor(selected || hasFocus() ? live.inkPrimary : live.inkResting);
                 super.setSelected(selected);
             }
         };
 
         cardView.setFocusable(true);
         cardView.setFocusableInTouchMode(true);
-        updateCardBackgroundColor(cardView, false);
-        updateCardTextColor(cardView, false);
-        //if (VERSION.SDK_INT >= 23 && MainUIData.instance(parent.getContext()).isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS)) {
-        //    cardView.setForeground(ContextCompat.getDrawable(parent.getContext(), R.drawable.lb_card_outline));
-        //}
+        cardView.setBackground(createChipDrawable(d, tokens));
+        cardView.setTextColor(tokens.inkResting);
+        cardView.setOnFocusChangeListener((v, hasFocus) -> {
+            ThemeTokens live = CardStyleData.instance(v.getContext()).getTokens();
+            ((TagCardView) v).setTextColor(hasFocus ? live.inkPrimary : live.inkResting);
+        });
         return new ViewHolder(cardView);
     }
 
-    private static void updateCardBackgroundColor(TagCardView view, boolean selected) {
-        view.setBackgroundColor(selected ? sSelectedBackgroundColor : sDefaultBackgroundColor);
-    }
+    private static StateListDrawable createChipDrawable(float d, ThemeTokens tokens) {
+        GradientDrawable resting = new GradientDrawable();
+        resting.setShape(GradientDrawable.RECTANGLE);
+        resting.setCornerRadius(20f * d);
+        resting.setColor(tokens.surface1);
+        resting.setStroke(Math.max(1, Math.round(1f * d)), tokens.hairline);
 
-    private static void updateCardTextColor(TagCardView view, boolean selected) {
-        view.setTextColor(selected ? sSelectedTextColor : sDefaultTextColor);
+        GradientDrawable focused = new GradientDrawable();
+        focused.setShape(GradientDrawable.RECTANGLE);
+        focused.setCornerRadius(20f * d);
+        focused.setColor(tokens.surface2);
+        focused.setStroke(Math.max(2, Math.round(2f * d)), 0xFFF5F5F7);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] { android.R.attr.state_focused }, focused);
+        states.addState(new int[] { android.R.attr.state_selected }, focused);
+        states.addState(new int[] {}, resting);
+        return states;
     }
 
     @Override
@@ -63,15 +71,12 @@ public class TagPresenter extends LongClickPresenter {
         if (item instanceof Tag) {
             Tag post = (Tag) item;
             TagCardView cardView = (TagCardView) viewHolder.view;
-
             if (post.tag != null) {
                 cardView.setCardText(post.tag);
-                //cardView.setCardIcon(R.drawable.ic_tag);
             }
         } else if (item instanceof User) {
             User post = (User) item;
             TagCardView cardView = (TagCardView) viewHolder.view;
-
             if (post.username != null) {
                 cardView.setCardText(post.username);
                 cardView.setCardIcon(R.drawable.ic_user);
@@ -81,7 +86,5 @@ public class TagPresenter extends LongClickPresenter {
 
     @Override
     public void onUnbindViewHolder(ViewHolder viewHolder) {
-
     }
-
 }

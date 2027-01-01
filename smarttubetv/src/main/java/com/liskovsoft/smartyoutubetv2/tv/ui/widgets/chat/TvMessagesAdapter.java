@@ -255,18 +255,19 @@ public final class TvMessagesAdapter extends RecyclerView.Adapter<TvMessagesAdap
         }
 
         if (!mTransparentBubbles) {
-            int normal = ContextCompat.getColor(ctx, R.color.comments_bg);
-            int focused = ContextCompat.getColor(ctx, R.color.comments_bg_pressed);
+            com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens tokens =
+                    com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(ctx).getTokens();
             GradientDrawable normalBg = new GradientDrawable();
-            normalBg.setColor(normal);
-            normalBg.setCornerRadius(8 * d);
-            GradientDrawable focusedBg = new GradientDrawable();
-            focusedBg.setColor(focused);
-            focusedBg.setCornerRadius(8 * d);
-            focusedBg.setStroke((int) Math.max(2, 1.5f * d), Color.WHITE);
+            normalBg.setColor((tokens.surface2 & 0x00FFFFFF) | 0x66000000);
+            normalBg.setCornerRadius(10f * d);
+            normalBg.setStroke(Math.max(1, Math.round(1f * d)), tokens.hairline);
+
+            android.graphics.drawable.Drawable focusedPill =
+                    com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.createLeftAccentPillDrawable(ctx, false);
+
             StateListDrawable selector = new StateListDrawable();
-            selector.addState(new int[] {android.R.attr.state_focused}, focusedBg);
-            selector.addState(new int[] {android.R.attr.state_pressed}, focusedBg);
+            selector.addState(new int[] {android.R.attr.state_focused}, focusedPill);
+            selector.addState(new int[] {android.R.attr.state_pressed}, focusedPill);
             selector.addState(new int[] {}, normalBg);
             row.setBackground(selector);
         }

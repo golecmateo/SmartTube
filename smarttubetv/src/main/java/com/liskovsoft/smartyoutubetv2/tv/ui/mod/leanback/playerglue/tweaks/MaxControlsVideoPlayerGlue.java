@@ -53,8 +53,16 @@ public abstract class MaxControlsVideoPlayerGlue<T extends PlayerAdapter>
                         fixThumbOverlapping(viewHolder);
 
                         PlaybackBaseControlGlue<?> glue = (PlaybackBaseControlGlue<?>) obj;
-                        viewHolder.getTitle().setText(glue.getTitle());
-                        viewHolder.getSubtitle().setText(glue.getSubtitle());
+                        android.widget.TextView titleTv = viewHolder.getTitle();
+                        titleTv.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+                        titleTv.setTextColor(0xFFF2F4F8);
+                        titleTv.setShadowLayer(4f, 0f, 1.5f, 0xCC000000);
+                        titleTv.setText(glue.getTitle());
+
+                        android.widget.TextView subTv = viewHolder.getSubtitle();
+                        subTv.setTextColor(0xFFCFD4DD);
+                        subTv.setShadowLayer(3f, 0f, 1f, 0xCC000000);
+                        subTv.setText(glue.getSubtitle());
                         // MOD: add extra title line
                         //viewHolder.getBody().setText(glue.getBody());
                     }

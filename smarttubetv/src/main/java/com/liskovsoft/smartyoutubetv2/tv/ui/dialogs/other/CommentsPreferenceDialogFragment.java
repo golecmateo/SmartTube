@@ -70,6 +70,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         final View view = inflater.inflate(R.layout.chat_preference_fragment, container, false);
+        com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.styleDialogSheet(view, mIsTransparent);
 
         final CharSequence title = mDialogTitle;
         if (!TextUtils.isEmpty(title)) {
@@ -79,6 +80,49 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
 
         if (mCommentsReceiver == null) {
             return view;
+        }
+
+        // Inline "+ Post comment" action pill inside the Comments drawer header (eliminates extra detour menu).
+        if (view instanceof android.widget.LinearLayout) {
+            android.widget.LinearLayout rootLayout = (android.widget.LinearLayout) view;
+            float d = view.getResources().getDisplayMetrics().density;
+            com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens tokens =
+                    com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(view.getContext()).getTokens();
+            TextView postBtn = new TextView(view.getContext());
+            postBtn.setText("+  " + view.getContext().getString(R.string.comment_post_voice));
+            postBtn.setTextColor(tokens.inkPrimary);
+            postBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            postBtn.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD));
+            postBtn.setFocusable(true);
+            postBtn.setFocusableInTouchMode(false);
+            postBtn.setClickable(true);
+            int pH = Math.round(14f * d);
+            int pV = Math.round(8f * d);
+            postBtn.setPadding(pH, pV, pH, pV);
+            postBtn.setBackground(com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.createActionPillDrawable(view.getContext(), false));
+            postBtn.setOnClickListener(v -> com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog.show(
+                    v.getContext(),
+                    v.getContext().getString(R.string.comment_post_voice),
+                    v.getContext().getString(R.string.comment_post_voice),
+                    "",
+                    draft -> {
+                        if (draft != null && !draft.trim().isEmpty()) {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                    v.getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                            if (cm != null) {
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("comment", draft.trim()));
+                            }
+                            com.liskovsoft.sharedutils.helpers.MessageHelpers.showLongMessage(v.getContext(),
+                                    "Comment copied to clipboard (YouTube TV API restricts direct posting)");
+                        }
+                        return true;
+                    }));
+            android.widget.LinearLayout.LayoutParams btnLp = new android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            int mH = Math.round(12f * d);
+            int mV = Math.round(8f * d);
+            btnLp.setMargins(mH, mV, mH, Math.round(4f * d));
+            rootLayout.addView(postBtn, 1, btnLp);
         }
 
         RecyclerView messagesList = view.findViewById(R.id.messagesList);

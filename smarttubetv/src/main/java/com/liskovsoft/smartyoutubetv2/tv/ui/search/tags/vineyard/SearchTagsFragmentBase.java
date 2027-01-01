@@ -77,6 +77,25 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         View root = super.onCreateView(inflater, container, savedInstanceState);
 
+        if (root != null && getContext() != null) {
+            com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens tokens =
+                    com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(getContext()).getTokens();
+            root.setBackgroundColor(tokens.canvas);
+            android.widget.EditText editor = root.findViewById(R.id.lb_search_text_editor);
+            if (editor != null) {
+                editor.setTextColor(tokens.inkPrimary);
+                editor.setHintTextColor(tokens.inkSecondary);
+            }
+            for (int orbId : new int[] { R.id.lb_search_bar_speech_orb, R.id.search_settings_orb, R.id.lb_search_bar_search_orb }) {
+                View orb = root.findViewById(orbId);
+                if (orb instanceof androidx.leanback.widget.SearchOrbView) {
+                    androidx.leanback.widget.SearchOrbView sov = (androidx.leanback.widget.SearchOrbView) orb;
+                    sov.setOrbColors(new androidx.leanback.widget.SearchOrbView.Colors(
+                            tokens.surface2, tokens.accent, tokens.inkPrimary));
+                }
+            }
+        }
+
         mProgressBarManager.setRootView((ViewGroup) root);
 
         return root;

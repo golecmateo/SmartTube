@@ -789,6 +789,9 @@
     <string name="card_skin_modern">Modern Rahmenlos (Empfohlen)</string>
     <string name="card_skin_classic">Klassisch Gerahmt</string>
     <string name="card_skin_compact">Kompakt Dicht</string>
+    <string name="card_focus_style_title">Karten-Fokusrahmen</string>
+    <string name="card_focus_white_ring">Weißer Vorschaubild-Rahmen (Standard)</string>
+    <string name="card_focus_whole_card">Gesamte Karte hervorheben</string>
     <string name="accent_color_title">Akzentfarbe (OKLCH)</string>
     <string name="oled_black_canvas">Reines OLED-Schwarz</string>
     <string name="fixed_horizon_focus">Feste Augenhöhe beim Scrollen (35 %)</string>

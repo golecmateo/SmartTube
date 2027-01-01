@@ -140,4 +140,19 @@ public class PhaseRQuartzTube3308Test {
         assertTrue(brightFull > 0.8f);
         assertTrue(brightEnd >= 0.05f && brightEnd <= 0.1f);
     }
+
+    @Test
+    public void cardFocusStyleDefaultsToWhiteRingAndSupportsWholeCard() {
+        com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData style =
+                com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(
+                        org.robolectric.RuntimeEnvironment.getApplication());
+        assertEquals(
+                com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.FOCUS_STYLE_WHITE_RING,
+                style.getFocusStyle());
+        style.setFocusStyle(com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.FOCUS_STYLE_WHOLE_CARD);
+        assertEquals(
+                com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.FOCUS_STYLE_WHOLE_CARD,
+                com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.getLiveFocusStyle());
+        style.setFocusStyle(com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.FOCUS_STYLE_WHITE_RING);
+    }
 }

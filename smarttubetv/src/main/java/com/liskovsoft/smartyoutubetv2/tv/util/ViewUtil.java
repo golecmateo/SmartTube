@@ -203,7 +203,7 @@ public class ViewUtil {
             // Set background for individual buttons in the list.
             // This is the only way to do this because items haven't been added yet to the container.
             ((VerticalGridView) itemsContainer).setOnChildLaidOutListener(
-                    (parent, view, position, id) -> view.setBackgroundResource(R.drawable.transparent_dialog_item_bg)
+                    (parent, view, position, id) -> view.setBackground(UiStyleHelper.createDialogItemPillDrawable(view.getContext()))
             );
         }
         if (title instanceof FrameLayout) {

@@ -184,28 +184,6 @@ public class CommentsController extends BasePlayerController {
         }
 
         appDialogPresenter.appendCommentsCategory(title, UiOptionItem.from(title, receiver));
-        // #6204: Voice-first comment / reply dictation trigger (Android TV IME mic on EditText).
-        appDialogPresenter.appendSingleButton(UiOptionItem.from(
-                getContext().getString(R.string.comment_post_voice),
-                opt -> SimpleEditDialog.show(
-                        getContext(),
-                        getContext().getString(R.string.comment_post_voice),
-                        getContext().getString(R.string.comment_post_voice),
-                        "",
-                        draft -> {
-                            if (draft != null && !draft.trim().isEmpty()) {
-                                android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                                        getContext().getSystemService(Context.CLIPBOARD_SERVICE);
-                                if (cm != null) {
-                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("comment", draft.trim()));
-                                }
-                                MessageHelpers.showLongMessage(getContext(),
-                                        "Comment copied to clipboard (YouTube TV API restricts direct posting)");
-                            }
-                            return true;
-                        }
-                )));
-        //appDialogPresenter.enableTransparent(true);
         appDialogPresenter.showDialog();
     }
 

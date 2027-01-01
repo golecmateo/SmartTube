@@ -98,6 +98,17 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
                 curSkin == CardStyleData.SKIN_COMPACT_DENSE));
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.card_skin_title), skins);
 
+        // 1b. Focus Highlight Style (White Thumbnail Ring default / Whole-Card Highlight)
+        List<OptionItem> focusStyles = new ArrayList<>(2);
+        int curFocusStyle = styleData.getFocusStyle();
+        focusStyles.add(UiOptionItem.from(getContext().getString(R.string.card_focus_white_ring),
+                o -> styleData.setFocusStyle(CardStyleData.FOCUS_STYLE_WHITE_RING),
+                curFocusStyle == CardStyleData.FOCUS_STYLE_WHITE_RING));
+        focusStyles.add(UiOptionItem.from(getContext().getString(R.string.card_focus_whole_card),
+                o -> styleData.setFocusStyle(CardStyleData.FOCUS_STYLE_WHOLE_CARD),
+                curFocusStyle == CardStyleData.FOCUS_STYLE_WHOLE_CARD));
+        settingsPresenter.appendRadioCategory(getContext().getString(R.string.card_focus_style_title), focusStyles);
+
         // 2. 12-Hue OKLCH Accent Color Palette
         List<OptionItem> accents = new ArrayList<>(ThemeTokens.ACCENT_NAMES.length);
         int curAccent = styleData.getAccentIndex();

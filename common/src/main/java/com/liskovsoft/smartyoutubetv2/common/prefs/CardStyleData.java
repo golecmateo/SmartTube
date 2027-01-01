@@ -20,6 +20,17 @@ public final class CardStyleData extends DataChangeBase {
     /** Compact high-density single-line power grid. */
     public static final int SKIN_COMPACT_DENSE = 2;
 
+    /** Option A (default): crisp off-white focus ring + dark inner gap around thumbnail (watched bar stays visible). */
+    public static final int FOCUS_STYLE_WHITE_RING = 0;
+    /** Option B: elevated surface + crisp white border wrapping the entire card (thumbnail + title + metadata). */
+    public static final int FOCUS_STYLE_WHOLE_CARD = 1;
+
+    private static volatile int sLiveFocusStyle = FOCUS_STYLE_WHITE_RING;
+
+    public static int getLiveFocusStyle() {
+        return sLiveFocusStyle;
+    }
+
     @SuppressLint("StaticFieldLeak")
     private static CardStyleData sInstance;
     private final AppPrefs mPrefs;
@@ -29,6 +40,7 @@ public final class CardStyleData extends DataChangeBase {
     private boolean mOledBlackCanvas = false;
     private boolean mFixedHorizonFocus = true;
     private boolean mFocusDwellPrewarm = true;
+    private int mFocusStyle = FOCUS_STYLE_WHITE_RING;
 
     private CardStyleData(Context context) {
         mPrefs = context != null ? AppPrefs.instance(context) : null;
@@ -98,6 +110,19 @@ public final class CardStyleData extends DataChangeBase {
         persistData();
     }
 
+    public int getFocusStyle() {
+        return mFocusStyle;
+    }
+
+    public void setFocusStyle(int focusStyle) {
+        if (focusStyle != FOCUS_STYLE_WHITE_RING && focusStyle != FOCUS_STYLE_WHOLE_CARD) {
+            focusStyle = FOCUS_STYLE_WHITE_RING;
+        }
+        mFocusStyle = focusStyle;
+        sLiveFocusStyle = focusStyle;
+        persistData();
+    }
+
     public ThemeTokens getTokens() {
         return ThemeTokens.of(mAccentIndex, mOledBlackCanvas);
     }
@@ -113,6 +138,8 @@ public final class CardStyleData extends DataChangeBase {
         mOledBlackCanvas = Helpers.parseBoolean(split, 2, false);
         mFixedHorizonFocus = Helpers.parseBoolean(split, 3, true);
         mFocusDwellPrewarm = Helpers.parseBoolean(split, 4, true);
+        mFocusStyle = Helpers.parseInt(split, 5, FOCUS_STYLE_WHITE_RING);
+        sLiveFocusStyle = mFocusStyle;
     }
 
     private void persistData() {
@@ -122,7 +149,8 @@ public final class CardStyleData extends DataChangeBase {
                     mAccentIndex,
                     mOledBlackCanvas,
                     mFixedHorizonFocus,
-                    mFocusDwellPrewarm
+                    mFocusDwellPrewarm,
+                    mFocusStyle
             ));
         }
         onDataChange();

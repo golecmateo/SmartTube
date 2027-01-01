@@ -20,8 +20,9 @@ public class PhaseLDesignAndSystemsTest {
         assertTrue(style.isFocusDwellPrewarmEnabled());
 
         ThemeTokens obsidian = ThemeTokens.of(1, false);
-        assertEquals(0xFF0A0B0E, obsidian.canvas);
+        assertEquals(0xFF111215, obsidian.canvas);
         assertEquals(ThemeTokens.ACCENT_COLORS[1], obsidian.accent);
+        assertEquals(0xFF5B93FF, ThemeTokens.ACCENT_COLORS[0]);
 
         ThemeTokens oled = ThemeTokens.of(99, true); // out-of-range clamps safely to index 0
         assertEquals(0xFF000000, oled.canvas);

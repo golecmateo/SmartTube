@@ -816,6 +816,9 @@
     <string name="card_skin_modern">Modern Cardless (Recommended)</string>
     <string name="card_skin_classic">Classic Boxed</string>
     <string name="card_skin_compact">Compact Dense</string>
+    <string name="card_focus_style_title">Card focus highlight</string>
+    <string name="card_focus_white_ring">White thumbnail ring (default)</string>
+    <string name="card_focus_whole_card">Whole-card highlight</string>
     <string name="accent_color_title">Theme accent color (OKLCH)</string>
     <string name="oled_black_canvas">Pure OLED black canvas</string>
     <string name="fixed_horizon_focus">Fixed eye-line focus lock (35%)</string>

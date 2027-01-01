@@ -94,6 +94,12 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         View root = super.onCreateView(inflater, container, savedInstanceState);
 
+        if (root != null && getContext() != null) {
+            com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens tokens =
+                    com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(getContext()).getTokens();
+            root.setBackgroundColor(tokens.canvas);
+        }
+
         mProgressBarManager.setRootView((ViewGroup) root);
 
         return root;

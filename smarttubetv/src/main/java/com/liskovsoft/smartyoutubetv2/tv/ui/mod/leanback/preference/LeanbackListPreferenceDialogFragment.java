@@ -162,7 +162,7 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
         verticalGridView.setAdapter(onCreateAdapter());
         verticalGridView.requestFocus();
 
-        com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.styleDialogSheet(view, false);
+        com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.styleDialogSheet(view, isTransparentSheet());
 
         final CharSequence title = mDialogTitle;
         if (!TextUtils.isEmpty(title)) {
@@ -213,6 +213,10 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
         }
 
         return view;
+    }
+
+    protected boolean isTransparentSheet() {
+        return false;
     }
 
     public RecyclerView.Adapter<ViewHolder> onCreateAdapter() {

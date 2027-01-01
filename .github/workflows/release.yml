@@ -1,4 +1,4 @@
-name: Build & Release QuartzTube
+name: Build & Release
 
 on:
   push:
@@ -11,9 +11,9 @@ on:
         required: true
         default: 'latest'
       changelog:
-        description: 'One-line release summary for quartztube.json'
+        description: 'One-line release summary for update manifest'
         required: false
-        default: 'QuartzTube automated CI build'
+        default: 'Automated GitHub Actions CI release'
 
 permissions:
   contents: write
@@ -21,6 +21,8 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
     steps:
       - name: Checkout repository with submodules
         uses: actions/checkout@v4
@@ -35,7 +37,7 @@ jobs:
           cache: 'gradle'
 
       - name: Decode signing keystore (optional secret)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        if: ${{ env.HAS_KEYSTORE == 'true' }}
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > smarttubetv/release.keystore
           cat <<EOF > smarttubetv/keystore.properties
@@ -45,39 +47,40 @@ jobs:
           keyPassword=${{ secrets.KEY_PASSWORD }}
           EOF
 
-      - name: Run QuartzTube unit tests
+      - name: Run unit tests
         run: |
           chmod +x gradlew
           ./gradlew :sharedutils:testDebugUnitTest :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest --parallel
 
-      - name: Assemble QuartzTube split APKs
+      - name: Assemble split APKs
         run: |
-          ./gradlew :smarttubetv:assembleStbetaRelease -x lintVitalStbetaRelease -x lintVitalAnalyzeStbetaRelease -x lintVitalReportStbetaRelease --parallel
+          ./gradlew :smarttubetv:assembleStbetaRelease -x lintVitalStbetaRelease -x lintVitalAnalyzeStbetaRelease -x lintVitalReportStbetaRelease -x uploadCrashlyticsMappingFileStbetaRelease --parallel
 
-      - name: Generate quartztube.json & SHA256SUMS.txt
+      - name: Generate update manifest & SHA256SUMS.txt
         shell: pwsh
         run: |
           $tag = "${{ github.event.inputs.release_tag || github.ref_name }}"
           if ([string]::IsNullOrWhiteSpace($tag) -or $tag -eq "master") { $tag = "latest" }
-          ./scripts/generate_update_manifest.ps1 `
+          $apkDir = "smarttubetv/build/outputs/apk/stbeta/release"
+          Push-Location $apkDir
+          & "$env:GITHUB_WORKSPACE/scripts/generate_update_manifest.ps1" `
             -Repo "${{ github.repository }}" `
             -ReleaseTag $tag `
             -Changelog @("${{ github.event.inputs.changelog || 'Automated GitHub Actions CI release' }}") `
             -OutFile "quartztube.json"
-          $apkDir = "smarttubetv/build/outputs/apk/stbeta/release"
-          Get-ChildItem $apkDir -Filter "*.apk" | ForEach-Object {
+          Get-ChildItem -Filter "*.apk" | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($_.Name)"
-          } | Set-Content -Encoding UTF8 "SHA256SUMS.txt"
-          Get-Content "SHA256SUMS.txt"
+          } | Set-Content -Encoding ASCII "SHA256SUMS.txt"
+          Pop-Location
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
-          name: "QuartzTube (${{ github.event.inputs.release_tag || github.ref_name }})"
+          name: "Release (${{ github.event.inputs.release_tag || github.ref_name }})"
           generate_release_notes: true
           files: |
             smarttubetv/build/outputs/apk/stbeta/release/*.apk
-            quartztube.json
-            SHA256SUMS.txt
+            smarttubetv/build/outputs/apk/stbeta/release/quartztube.json
+            smarttubetv/build/outputs/apk/stbeta/release/SHA256SUMS.txt

@@ -172,9 +172,18 @@ class TooltipPopup {
 
         final int yAbove = mTmpAnchorPos[1] + offsetAbove - tooltipOffset - tooltipHeight;
         final int yBelow = mTmpAnchorPos[1] + offsetBelow + tooltipOffset;
-        // Prefer placing tooltips ABOVE buttons in the lower half of the screen (Player HUD) so they never
-        // collide with the seekbar or secondary button row underneath.
-        boolean preferAbove = fromTouch || (mTmpAnchorPos[1] > mTmpDisplayFrame.height() / 2);
+        // Top player action row sits above the seekbar -> place tooltip ABOVE.
+        // Bottom player action row sits below the seekbar (>74% screen height) -> tuck tooltip BELOW
+        // with a tight gap clamped to the display bottom so it never overlaps the seekbar.
+        boolean isBottomRow = mTmpAnchorPos[1] > (mTmpDisplayFrame.height() * 74) / 100;
+        if (isBottomRow) {
+            float d = mContext.getResources().getDisplayMetrics().density;
+            int tightBelow = mTmpAnchorPos[1] + offsetBelow + Math.round(3f * d);
+            int maxBottomY = Math.max(0, mTmpDisplayFrame.height() - tooltipHeight - Math.round(2f * d));
+            outParams.y = Math.min(tightBelow, maxBottomY);
+            return;
+        }
+        boolean preferAbove = fromTouch || mTmpAnchorPos[1] > mTmpDisplayFrame.height() / 2;
         if (preferAbove) {
             if (yAbove >= 0) {
                 outParams.y = yAbove;

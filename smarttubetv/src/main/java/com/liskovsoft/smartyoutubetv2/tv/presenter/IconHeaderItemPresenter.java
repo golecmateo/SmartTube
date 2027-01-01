@@ -64,25 +64,9 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
     }
 
     private static Drawable createFocusPillDrawable(Context ctx) {
-        float density = ctx.getResources().getDisplayMetrics().density;
-        ThemeTokens tokens = CardStyleData.instance(ctx).getTokens();
-
-        GradientDrawable focusedBg = new GradientDrawable();
-        focusedBg.setShape(GradientDrawable.RECTANGLE);
-        focusedBg.setCornerRadius(12f * density);
-        focusedBg.setColor(tokens.surface2);
-        focusedBg.setStroke(Math.max(2, (int) (2.2f * density)), tokens.accent);
-
-        GradientDrawable selectedBg = new GradientDrawable();
-        selectedBg.setShape(GradientDrawable.RECTANGLE);
-        selectedBg.setCornerRadius(12f * density);
-        selectedBg.setColor((tokens.accent & 0x00FFFFFF) | 0x26000000);
-
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_focused}, focusedBg);
-        states.addState(new int[]{android.R.attr.state_selected}, selectedBg);
-        states.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
-        return states;
+        float d = ctx.getResources().getDisplayMetrics().density;
+        Drawable pill = com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.createLeftAccentPillDrawable(ctx, true);
+        return new android.graphics.drawable.InsetDrawable(pill, 0, Math.round(2f * d), Math.round(10f * d), Math.round(2f * d));
     }
 
     @Override
@@ -100,7 +84,7 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
         rootView.setBackground(createFocusPillDrawable(rootView.getContext()));
         boolean slimRail = PlayerTweaksData.instance(rootView.getContext()).isSlimIconRailEnabled();
         float d = rootView.getResources().getDisplayMetrics().density;
-        rootView.setMinimumWidth(slimRail ? 0 : Math.round(156f * d));
+        rootView.setMinimumWidth(slimRail ? 0 : Math.round(162f * d));
 
         ImageView iconView = rootView.findViewById(R.id.header_icon);
         if (iconView != null) {

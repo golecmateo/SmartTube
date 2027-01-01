@@ -200,6 +200,7 @@ public final class FlatVideoCardView extends View {
     private int mThumbHeightPx;
     private int mInfoHeightPx;
     private int mSkin = CardStyleData.SKIN_MODERN_CARDLESS;
+    private int mFocusStyle = CardStyleData.FOCUS_STYLE_WHITE_RING;
     private ThemeTokens mTokens;
     private int mCanvasMaskColor;
 
@@ -292,6 +293,7 @@ public final class FlatVideoCardView extends View {
 
     public void applyStyle(CardStyleData styleData, int windowBgFallback) {
         mSkin = styleData.getSkin();
+        mFocusStyle = styleData.getFocusStyle();
         mTokens = styleData.getTokens();
         mCanvasMaskColor = styleData.isOledBlackCanvas() ? mTokens.canvas : windowBgFallback;
 
@@ -300,8 +302,9 @@ public final class FlatVideoCardView extends View {
         mTitlePaint.setTextSize((compact ? 12.5f : 13.5f) * mDensity * cardScale);
         mSubtitlePaint.setTextSize((compact ? 10.5f : 11.5f) * mDensity * cardScale);
 
-        mFocusRingPaint.setColor(mTokens.accent);
-        mProgressFillPaint.setColor(mTokens.accent);
+        // Crisp off-white focus ring (never collides with YouTube's red watched progress bar or red thumbnail art).
+        mFocusRingPaint.setColor(0xFFF5F5F7);
+        mProgressFillPaint.setColor(mTokens.watchedRed);
         mCardBgPaint.setColor(mTokens.surface1);
         mCornerMaskPaint.setColor(mSkin == CardStyleData.SKIN_CLASSIC_BOXED ? mTokens.surface1 : mCanvasMaskColor);
         recomputeInfoHeight();
@@ -531,7 +534,8 @@ public final class FlatVideoCardView extends View {
             return;
         }
         mLayoutsDirty = false;
-        int padH = (mSkin == CardStyleData.SKIN_CLASSIC_BOXED) ? (int) mTextPadHPx : (int) (2f * mDensity);
+        int padH = (mSkin == CardStyleData.SKIN_CLASSIC_BOXED || mFocusStyle == CardStyleData.FOCUS_STYLE_WHOLE_CARD)
+                ? (int) mTextPadHPx : (int) (2f * mDensity);
         int availW = Math.max(16, mThumbWidthPx - padH * 2);
         sLastAvailWidthPx = availW;
         sLastSkin = mSkin;
@@ -609,10 +613,21 @@ public final class FlatVideoCardView extends View {
         if (w <= 0 || thumbH <= 0) {
             return;
         }
+        int liveFocusStyle = CardStyleData.getLiveFocusStyle();
+        if (mFocusStyle != liveFocusStyle) {
+            mFocusStyle = liveFocusStyle;
+            mLayoutsDirty = true;
+        }
         final boolean focused = isFocused() || isSelected();
+        final boolean wholeCardFocus = focused && mFocusStyle == CardStyleData.FOCUS_STYLE_WHOLE_CARD;
 
-        // 1. Optional Classic Boxed background (ZERO fill in Modern Cardless -> 3.5x -> 1.1x GPU overdraw!)
-        if (mSkin == CardStyleData.SKIN_CLASSIC_BOXED) {
+        // 1. Card background (Classic Boxed resting surface, or elevated surface2 when Whole-Card focus is active)
+        if (wholeCardFocus) {
+            mCardBgPaint.setColor(mTokens.surface2);
+            mRectF.set(0f, 0f, w, getHeight());
+            canvas.drawRoundRect(mRectF, mCornerRadiusPx, mCornerRadiusPx, mCardBgPaint);
+        } else if (mSkin == CardStyleData.SKIN_CLASSIC_BOXED) {
+            mCardBgPaint.setColor(mTokens.surface1);
             mRectF.set(0f, 0f, w, getHeight());
             canvas.drawRoundRect(mRectF, mCornerRadiusPx, mCornerRadiusPx, mCardBgPaint);
         }
@@ -627,11 +642,12 @@ public final class FlatVideoCardView extends View {
 
         // 3. Hardware texture-blitted 8dp rounded thumbnail corners (~10x faster than Bezier drawPath on Mali!)
         int rPx = Math.max(4, Math.min(32, Math.round(mCornerRadiusPx)));
-        ensureSharedCornerBitmaps(rPx, mCornerMaskPaint.getColor());
+        int cornerColor = wholeCardFocus ? mCanvasMaskColor : mCornerMaskPaint.getColor();
+        ensureSharedCornerBitmaps(rPx, cornerColor);
         if (sCornerTLBitmap != null && sCornerTRBitmap != null) {
             canvas.drawBitmap(sCornerTLBitmap, 0f, 0f, null);
             canvas.drawBitmap(sCornerTRBitmap, w - rPx, 0f, null);
-            if (mSkin != CardStyleData.SKIN_CLASSIC_BOXED && sCornerBLBitmap != null && sCornerBRBitmap != null) {
+            if (mSkin != CardStyleData.SKIN_CLASSIC_BOXED && !wholeCardFocus && sCornerBLBitmap != null && sCornerBRBitmap != null) {
                 canvas.drawBitmap(sCornerBLBitmap, 0f, thumbH - rPx, null);
                 canvas.drawBitmap(sCornerBRBitmap, w - rPx, thumbH - rPx, null);
             }
@@ -639,19 +655,25 @@ public final class FlatVideoCardView extends View {
             ensureCornerPaths(w, thumbH);
             canvas.drawPath(mCornerTL, mCornerMaskPaint);
             canvas.drawPath(mCornerTR, mCornerMaskPaint);
-            if (mSkin != CardStyleData.SKIN_CLASSIC_BOXED) {
+            if (mSkin != CardStyleData.SKIN_CLASSIC_BOXED && !wholeCardFocus) {
                 canvas.drawPath(mCornerBL, mCornerMaskPaint);
                 canvas.drawPath(mCornerBR, mCornerMaskPaint);
             }
         }
 
-        // 4. Outlined watched-progress bar (#4585: 1px dark top border + dark track + accent fill)
+        // 4. Outlined watched-progress bar (#4585: stays 100% visible inside white thumbnail ring!)
         if (mProgressPercent > 0) {
-            float barTop = thumbH - mProgressHeightPx;
-            canvas.drawRect(0f, barTop - 1f, w, barTop, mProgressOutlinePaint);
-            canvas.drawRect(0f, barTop, w, thumbH, mProgressTrackPaint);
-            float fillW = (w * mProgressPercent) / 100f;
-            canvas.drawRect(0f, barTop, fillW, thumbH, mProgressFillPaint);
+            boolean insetForRing = focused && mFocusStyle == CardStyleData.FOCUS_STYLE_WHITE_RING;
+            float ringClearance = insetForRing ? (mFocusStrokePx + 1.5f * mDensity) : 0f;
+            float barBottom = thumbH - ringClearance;
+            float barTop = barBottom - mProgressHeightPx;
+            float barLeft = ringClearance;
+            float barRight = w - ringClearance;
+            float barW = Math.max(0f, barRight - barLeft);
+            canvas.drawRect(barLeft, barTop - 1f, barRight, barTop, mProgressOutlinePaint);
+            canvas.drawRect(barLeft, barTop, barRight, barBottom, mProgressTrackPaint);
+            float fillW = (barW * mProgressPercent) / 100f;
+            canvas.drawRect(barLeft, barTop, barLeft + fillW, barBottom, mProgressFillPaint);
         }
 
         // 5. Duration / LIVE / SHORTS / NEW badge pill (bottom-right of thumbnail)
@@ -684,7 +706,8 @@ public final class FlatVideoCardView extends View {
 
         // 6. Quiet-Canvas / Loud-Focus typography via cached StaticLayouts
         ensureTextLayouts();
-        float textLeft = (mSkin == CardStyleData.SKIN_CLASSIC_BOXED) ? mTextPadHPx : (2f * mDensity);
+        float textLeft = (mSkin == CardStyleData.SKIN_CLASSIC_BOXED || mFocusStyle == CardStyleData.FOCUS_STYLE_WHOLE_CARD)
+                ? mTextPadHPx : (2f * mDensity);
         float y = thumbH + mThumbToTitleGapPx;
 
         if (mTitleLayout != null) {
@@ -707,19 +730,27 @@ public final class FlatVideoCardView extends View {
             canvas.restore();
         }
 
-        // 7. WCAG 2.2 multi-cue focus ring around thumbnail + subtle 1px inner light edge for dark thumbnails
+        // 7. High-contrast off-white focus indicator:
+        //    - Option A (default): crisp white ring + dark inner separator around thumbnail (never clashes with red watched bar)
+        //    - Option B: crisp white border around the full elevated card (thumbnail + title + metadata)
         if (focused) {
-            mFocusInnerPaint.setStyle(Paint.Style.STROKE);
-            mFocusInnerPaint.setStrokeWidth(Math.max(1f, mDensity));
-            mFocusInnerPaint.setColor(0x38FFFFFF);
-            float innerInset = mFocusStrokePx + 0.5f * mDensity;
-            mFocusRectF.set(innerInset, innerInset, w - innerInset, thumbH - innerInset);
-            canvas.drawRoundRect(mFocusRectF, Math.max(2f, mCornerRadiusPx - mFocusStrokePx * 0.5f),
-                    Math.max(2f, mCornerRadiusPx - mFocusStrokePx * 0.5f), mFocusInnerPaint);
-
             float half = mFocusStrokePx * 0.5f;
-            mFocusRectF.set(half, half, w - half, thumbH - half);
-            canvas.drawRoundRect(mFocusRectF, mCornerRadiusPx, mCornerRadiusPx, mFocusRingPaint);
+            if (wholeCardFocus) {
+                mFocusRectF.set(half, half, w - half, getHeight() - half);
+                canvas.drawRoundRect(mFocusRectF, mCornerRadiusPx, mCornerRadiusPx, mFocusRingPaint);
+            } else {
+                // Dark inner gap ensures white ring stays legible even against pure-white thumbnails.
+                mFocusInnerPaint.setStyle(Paint.Style.STROKE);
+                mFocusInnerPaint.setStrokeWidth(Math.max(1.5f, 1.5f * mDensity));
+                mFocusInnerPaint.setColor(0xD80A0B0E);
+                float innerInset = mFocusStrokePx + 0.75f * mDensity;
+                mFocusRectF.set(innerInset, innerInset, w - innerInset, thumbH - innerInset);
+                canvas.drawRoundRect(mFocusRectF, Math.max(2f, mCornerRadiusPx - mFocusStrokePx * 0.5f),
+                        Math.max(2f, mCornerRadiusPx - mFocusStrokePx * 0.5f), mFocusInnerPaint);
+
+                mFocusRectF.set(half, half, w - half, thumbH - half);
+                canvas.drawRoundRect(mFocusRectF, mCornerRadiusPx, mCornerRadiusPx, mFocusRingPaint);
+            }
         }
     }
 }

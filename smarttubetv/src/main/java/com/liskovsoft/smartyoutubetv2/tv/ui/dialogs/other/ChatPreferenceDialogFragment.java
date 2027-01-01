@@ -47,6 +47,7 @@ public class ChatPreferenceDialogFragment extends LeanbackPreferenceDialogFragme
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         final View view = inflater.inflate(R.layout.chat_preference_fragment, container, false);
+        com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.styleDialogSheet(view, mIsTransparent);
 
         final CharSequence title = mDialogTitle;
         if (!TextUtils.isEmpty(title)) {

@@ -53,6 +53,11 @@ public class RadioListPreferenceDialogFragment extends LeanbackListPreferenceDia
         return view;
     }
 
+    @Override
+    protected boolean isTransparentSheet() {
+        return mIsTransparent;
+    }
+
     public void enableTransparent(boolean enable) {
         mIsTransparent = enable;
     }
