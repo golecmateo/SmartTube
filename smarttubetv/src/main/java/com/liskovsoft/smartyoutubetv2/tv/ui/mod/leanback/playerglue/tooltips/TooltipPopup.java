@@ -60,6 +60,10 @@ class TooltipPopup {
 
         mContentView = LayoutInflater.from(mContext).inflate(R.layout.abc_tooltip, null);
         mMessageView = (TextView) mContentView.findViewById(R.id.message);
+        if (mMessageView != null) {
+            mMessageView.setBackground(com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.createTooltipPillDrawable(mContext));
+            mMessageView.setTextColor(com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(mContext).getTokens().inkPrimary);
+        }
 
         mLayoutParams.setTitle(getClass().getSimpleName());
         mLayoutParams.packageName = mContext.getPackageName();
@@ -168,7 +172,10 @@ class TooltipPopup {
 
         final int yAbove = mTmpAnchorPos[1] + offsetAbove - tooltipOffset - tooltipHeight;
         final int yBelow = mTmpAnchorPos[1] + offsetBelow + tooltipOffset;
-        if (fromTouch) {
+        // Prefer placing tooltips ABOVE buttons in the lower half of the screen (Player HUD) so they never
+        // collide with the seekbar or secondary button row underneath.
+        boolean preferAbove = fromTouch || (mTmpAnchorPos[1] > mTmpDisplayFrame.height() / 2);
+        if (preferAbove) {
             if (yAbove >= 0) {
                 outParams.y = yAbove;
             } else {

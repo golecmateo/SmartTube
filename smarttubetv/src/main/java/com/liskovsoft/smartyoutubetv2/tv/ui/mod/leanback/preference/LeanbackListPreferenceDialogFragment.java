@@ -162,6 +162,8 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
         verticalGridView.setAdapter(onCreateAdapter());
         verticalGridView.requestFocus();
 
+        com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.styleDialogSheet(view, false);
+
         final CharSequence title = mDialogTitle;
         if (!TextUtils.isEmpty(title)) {
             final TextView titleView = (TextView) view.findViewById(androidx.leanback.preference.R.id.decor_title);

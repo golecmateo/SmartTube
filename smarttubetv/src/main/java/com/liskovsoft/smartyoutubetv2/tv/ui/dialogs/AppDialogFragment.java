@@ -318,14 +318,23 @@ public class AppDialogFragment extends LeanbackSettingsFragment implements AppDi
         public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
             View view = super.onCreateView(inflater, container, savedInstanceState);
 
-            if (mIsTransparent && view != null) {
-                // Enable transparent shadow outline on parent (R.id.settings_preference_fragment_container)
-                ViewUtil.enableTransparentDialog(getActivity(), getParentFragment().getView());
-                // Enable transparency on child fragment itself (isn't attached to parent yet)
-                ViewUtil.enableTransparentDialog(getActivity(), view);
+            if (view != null) {
+                com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.styleDialogSheet(view, mIsTransparent);
+                if (mIsTransparent) {
+                    // Enable transparent shadow outline on parent (R.id.settings_preference_fragment_container)
+                    ViewUtil.enableTransparentDialog(getActivity(), getParentFragment().getView());
+                    // Enable transparency on child fragment itself (isn't attached to parent yet)
+                    ViewUtil.enableTransparentDialog(getActivity(), view);
+                }
             }
 
             return view;
+        }
+
+        @Override
+        public void onViewCreated(View view, @Nullable Bundle savedInstanceState) {
+            super.onViewCreated(view, savedInstanceState);
+            com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.attachDialogRowPillStyler(getListView());
         }
 
         private void initPrefs() {

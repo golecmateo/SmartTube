@@ -12,9 +12,12 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Build.VERSION;
 import android.text.Layout;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
 import android.util.LruCache;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
@@ -97,6 +100,7 @@ public final class FlatVideoCardView extends View {
     private final Paint mThumbPlaceholderPaint = new Paint();
     private final Paint mCornerMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mFocusRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mFocusInnerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mProgressTrackPaint = new Paint();
     private final Paint mProgressFillPaint = new Paint();
     private final Paint mProgressOutlinePaint = new Paint();
@@ -462,16 +466,38 @@ public final class FlatVideoCardView extends View {
             mTitleLayout = null;
         }
         if (mContentEnabled && !TextUtils.isEmpty(mContentText)) {
-            String key = "S|" + mSkin + "|" + availW + "|" + mContentMaxLines + "|" + mContentText;
+            String key = "S|" + mSkin + "|" + mTokens.inkResting + "|" + availW + "|" + mContentMaxLines + "|" + mContentText;
             StaticLayout cached = sTextLayoutCache.get(key);
             if (cached == null) {
-                cached = buildStaticLayout(mContentText, mSubtitlePaint, availW, mContentMaxLines);
+                CharSequence styled = styleChannelMetaHierarchy(mContentText, mTokens.inkResting);
+                cached = buildStaticLayout(styled, mSubtitlePaint, availW, mContentMaxLines);
                 sTextLayoutCache.put(key, cached);
             }
             mSubtitleLayout = cached;
         } else {
             mSubtitleLayout = null;
         }
+    }
+
+    /**
+     * 3-tier typography hierarchy (Title > Channel > Views/Date): lifts the channel name segment
+     * before the first bullet separator into brighter inkResting while keeping metadata calm.
+     */
+    private static CharSequence styleChannelMetaHierarchy(CharSequence content, int channelColor) {
+        if (content == null) {
+            return "";
+        }
+        String raw = content.toString();
+        int sep = raw.indexOf(" \u2022 ");
+        if (sep <= 0) {
+            sep = raw.indexOf(" \u00B7 ");
+        }
+        if (sep <= 0 || sep >= raw.length() - 2) {
+            return content;
+        }
+        SpannableString span = new SpannableString(raw);
+        span.setSpan(new ForegroundColorSpan(channelColor), 0, sep, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return span;
     }
 
     @SuppressWarnings("deprecation")
@@ -577,8 +603,16 @@ public final class FlatVideoCardView extends View {
             canvas.restore();
         }
 
-        // 7. WCAG 2.2 multi-cue focus ring around thumbnail (ONLY when focused!)
+        // 7. WCAG 2.2 multi-cue focus ring around thumbnail + subtle 1px inner light edge for dark thumbnails
         if (focused) {
+            mFocusInnerPaint.setStyle(Paint.Style.STROKE);
+            mFocusInnerPaint.setStrokeWidth(Math.max(1f, mDensity));
+            mFocusInnerPaint.setColor(0x38FFFFFF);
+            float innerInset = mFocusStrokePx + 0.5f * mDensity;
+            mFocusRectF.set(innerInset, innerInset, w - innerInset, thumbH - innerInset);
+            canvas.drawRoundRect(mFocusRectF, Math.max(2f, mCornerRadiusPx - mFocusStrokePx * 0.5f),
+                    Math.max(2f, mCornerRadiusPx - mFocusStrokePx * 0.5f), mFocusInnerPaint);
+
             float half = mFocusStrokePx * 0.5f;
             mFocusRectF.set(half, half, w - half, thumbH - half);
             canvas.drawRoundRect(mFocusRectF, mCornerRadiusPx, mCornerRadiusPx, mFocusRingPaint);

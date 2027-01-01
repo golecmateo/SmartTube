@@ -95,7 +95,12 @@ public class ControlButtonPresenterSelector extends PresenterSelector {
         public ViewHolder onCreateViewHolder(ViewGroup parent) {
             View v = LayoutInflater.from(parent.getContext())
                     .inflate(mLayoutResourceId, parent, false);
-            return new ActionViewHolder(v);
+            ActionViewHolder vh = new ActionViewHolder(v);
+            if (vh.mFocusableView != null) {
+                vh.mFocusableView.setBackground(
+                        com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.createPlayerButtonHaloDrawable(parent.getContext()));
+            }
+            return vh;
         }
 
         // Used inside: com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.tweaks.ControlBarPresenter.ViewHolder.bindControlToAction()

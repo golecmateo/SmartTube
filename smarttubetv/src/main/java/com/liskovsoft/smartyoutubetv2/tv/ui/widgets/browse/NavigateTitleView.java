@@ -30,8 +30,10 @@ import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.AccountChangeListener;
 import com.liskovsoft.smartyoutubetv2.common.prefs.common.DataChangeBase.OnDataChange;
+import com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.tooltips.TooltipCompatHandler;
@@ -213,6 +215,8 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         ViewUtil.setTextScrollSpeed(mPipTitle, mainUIData.getCardTextScrollSpeed());
         TooltipCompatHandler.setTooltipText(mExitPip, getContext().getString(R.string.return_to_background_video));
 
+        applyThemeToTopOrbs();
+
         mGlobalClock = findViewById(R.id.global_time);
         mGlobalClock.showDate(false);
 
@@ -240,6 +244,19 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         Utils.postDelayed(this::updateAccountIcon, 1_000); // give a time to engine to fetch an updated icon url
         //updateAccountIcon();
         updateLanguageIcon();
+    }
+
+    private void applyThemeToTopOrbs() {
+        ThemeTokens tokens = CardStyleData.instance(getContext()).getTokens();
+        Colors calmColors = new Colors(tokens.surface2, tokens.accent, tokens.inkPrimary);
+        SearchOrbView[] orbs = new SearchOrbView[] { mSearchOrbView, mAccountView, mLanguageView, mExitPip };
+        for (SearchOrbView orb : orbs) {
+            if (orb != null) {
+                orb.setOrbColors(calmColors);
+                orb.setScaleX(0.84f);
+                orb.setScaleY(0.84f);
+            }
+        }
     }
 
     @Override

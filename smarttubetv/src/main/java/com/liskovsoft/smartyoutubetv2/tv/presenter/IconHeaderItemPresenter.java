@@ -69,13 +69,13 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
 
         GradientDrawable focusedBg = new GradientDrawable();
         focusedBg.setShape(GradientDrawable.RECTANGLE);
-        focusedBg.setCornerRadius(10f * density);
+        focusedBg.setCornerRadius(12f * density);
         focusedBg.setColor(tokens.surface2);
         focusedBg.setStroke(Math.max(2, (int) (2.2f * density)), tokens.accent);
 
         GradientDrawable selectedBg = new GradientDrawable();
         selectedBg.setShape(GradientDrawable.RECTANGLE);
-        selectedBg.setCornerRadius(10f * density);
+        selectedBg.setCornerRadius(12f * density);
         selectedBg.setColor((tokens.accent & 0x00FFFFFF) | 0x26000000);
 
         StateListDrawable states = new StateListDrawable();
@@ -98,6 +98,9 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
         View rootView = viewHolder.view;
         rootView.setFocusable(true);
         rootView.setBackground(createFocusPillDrawable(rootView.getContext()));
+        boolean slimRail = PlayerTweaksData.instance(rootView.getContext()).isSlimIconRailEnabled();
+        float d = rootView.getResources().getDisplayMetrics().density;
+        rootView.setMinimumWidth(slimRail ? 0 : Math.round(156f * d));
 
         ImageView iconView = rootView.findViewById(R.id.header_icon);
         if (iconView != null) {

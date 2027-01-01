@@ -196,11 +196,13 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         // This title replaces badge in case one is null
         //setTitle(getString(R.string.browse_title));
 
-        // Set fastLane (or headers) background color
-        setBrandColor(ContextCompat.getColor(getContext(), brandColorRes));
+        // Set fastLane (or headers) background & calm resting Search orb using active ThemeTokens
+        com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens tokens =
+                com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(getContext()).getTokens();
+        setBrandColor(tokens.surface1);
 
-        // Set search icon color.
-        setSearchAffordanceColor(ContextCompat.getColor(getContext(), brandAccentColorRes));
+        // Resting search orb stays calm surface2; NavigateTitleView illuminates it in tokens.accent on focus.
+        setSearchAffordanceColor(tokens.surface2);
 
         setHeaderPresenterSelector(new PresenterSelector() {
             private final Map<Integer, Presenter> mPresenterMap = new HashMap<>();
