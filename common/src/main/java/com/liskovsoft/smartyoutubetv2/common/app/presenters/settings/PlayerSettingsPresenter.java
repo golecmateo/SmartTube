@@ -17,6 +17,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.service.SidebarService;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.TrackSelectorUtil;
+import com.liskovsoft.smartyoutubetv2.common.misc.AudioDeviceSyncManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
@@ -521,6 +522,17 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         options.add(UiOptionItem.from(getContext().getString(R.string.exclude_sub_group_channels),
                 option -> mPlayerTweaksData.setExcludeSubGroupChannelsEnabled(option.isSelected()),
                 mPlayerTweaksData.isExcludeSubGroupChannelsEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.player_night_mode_audio),
+                option -> mPlayerTweaksData.setNightModeAudioEnabled(option.isSelected()),
+                mPlayerTweaksData.isNightModeAudioEnabled()));
+
+        if (VERSION.SDK_INT >= 23) {
+            AudioDeviceSyncManager syncMgr = AudioDeviceSyncManager.instance(getContext());
+            options.add(UiOptionItem.from(getContext().getString(R.string.player_auto_device_audio_sync),
+                    option -> syncMgr.setEnabled(option.isSelected()),
+                    syncMgr.isEnabled()));
+        }
 
         options.add(UiOptionItem.from(getContext().getString(R.string.ui_slim_icon_rail),
                 option -> {

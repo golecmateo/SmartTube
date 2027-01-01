@@ -8,6 +8,7 @@ import com.google.android.exoplayer2.audio.AudioCapabilities;
 import com.google.android.exoplayer2.audio.AudioProcessor;
 import com.google.android.exoplayer2.audio.AudioRendererEventListener;
 import com.google.android.exoplayer2.audio.DefaultAudioSink;
+import com.google.android.exoplayer2.audio.NightModeAudioProcessor;
 import com.google.android.exoplayer2.drm.DrmSessionManager;
 import com.google.android.exoplayer2.drm.FrameworkMediaCrypto;
 import com.google.android.exoplayer2.mediacodec.MediaCodecSelector;
@@ -50,6 +51,13 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
 
         AmazonQuirks.disableSnappingToVsync(mPlayerTweaksData.isSnappingToVsyncDisabled());
         AmazonQuirks.skipProfileLevelCheck(mPlayerTweaksData.isProfileLevelCheckSkipped());
+        NightModeAudioProcessor.setGlobalEnabled(mPlayerTweaksData.isNightModeAudioEnabled());
+    }
+
+    @Override
+    protected AudioProcessor[] buildAudioProcessors() {
+        // Bypassed at 0% CPU whenever Late-Night Cinema Mode is disabled or audio is passthrough.
+        return new AudioProcessor[] { new NightModeAudioProcessor() };
     }
 
     // 2.12, 2.13

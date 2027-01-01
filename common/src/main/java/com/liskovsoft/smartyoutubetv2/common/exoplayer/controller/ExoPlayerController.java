@@ -584,14 +584,15 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
         }
 
         if (mVolumeBooster != null) {
+            mVolumeBooster.release();
             mPlayer.removeAudioListener(mVolumeBooster);
             mVolumeBooster = null;
         }
 
-        // 5.1 audio cannot be boosted (format isn't supported error)
-        // also, other 2.0 tracks in 5.1 group is already too loud. so cancel them too.
+        // #6258: 5.1 / compressed passthrough audio cannot be boosted (breaks AC3/EAC3/DTS HDMI passthrough).
+        // Pass mPlayer so VolumeBooster checks active audio format and detaches immediately on passthrough tracks.
         if (volume > 1f && !contains51Audio() && Build.VERSION.SDK_INT >= 19) {
-            mVolumeBooster = new VolumeBooster(true, volume, null);
+            mVolumeBooster = new VolumeBooster(true, volume, mPlayer);
             mPlayer.addAudioListener(mVolumeBooster);
         }
     }

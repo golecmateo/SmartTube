@@ -1,8 +1,11 @@
 package com.liskovsoft.smartyoutubetv2.tv.presenter;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,11 +24,18 @@ import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.liskovsoft.sharedutils.mylogger.Log;
+import com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PinnedChannelBadgeData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
+/**
+ * Modern 10-foot Left Navbar Header Presenter.
+ * Uses a ThemeTokens StateListDrawable pill (surface2 fill + 2dp OKLCH accent outline) + selectLevel
+ * alpha/scale — never overwrites Leanback's HeadersSupportFragment OnFocusChangeListener!
+ */
 public class IconHeaderItemPresenter extends RowHeaderPresenter {
     private static final String TAG = IconHeaderItemPresenter.class.getSimpleName();
     private float mUnselectedAlpha;
@@ -40,16 +50,39 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
 
     @Override
     public ViewHolder onCreateViewHolder(ViewGroup viewGroup) {
+        Context ctx = viewGroup.getContext();
         mUnselectedAlpha = viewGroup.getResources()
                 .getFraction(R.fraction.lb_browse_header_unselect_alpha, 1, 1);
-        LayoutInflater inflater = (LayoutInflater) viewGroup.getContext()
-                .getSystemService(Context.LAYOUT_INFLATER_SERVICE);
-        mDefaultIcon = new ColorDrawable(ContextCompat.getColor(viewGroup.getContext(), R.color.lb_grey));
+        LayoutInflater inflater = (LayoutInflater) ctx.getSystemService(Context.LAYOUT_INFLATER_SERVICE);
+        mDefaultIcon = new ColorDrawable(ContextCompat.getColor(ctx, R.color.lb_grey));
 
         View view = inflater.inflate(R.layout.icon_header_item, null);
-        view.setAlpha(mUnselectedAlpha); // Initialize icons to be at half-opacity.
+        view.setAlpha(mUnselectedAlpha);
+        view.setBackground(createFocusPillDrawable(ctx));
 
         return new ViewHolder(view);
+    }
+
+    private static Drawable createFocusPillDrawable(Context ctx) {
+        float density = ctx.getResources().getDisplayMetrics().density;
+        ThemeTokens tokens = CardStyleData.instance(ctx).getTokens();
+
+        GradientDrawable focusedBg = new GradientDrawable();
+        focusedBg.setShape(GradientDrawable.RECTANGLE);
+        focusedBg.setCornerRadius(10f * density);
+        focusedBg.setColor(tokens.surface2);
+        focusedBg.setStroke(Math.max(2, (int) (2.2f * density)), tokens.accent);
+
+        GradientDrawable selectedBg = new GradientDrawable();
+        selectedBg.setShape(GradientDrawable.RECTANGLE);
+        selectedBg.setCornerRadius(10f * density);
+        selectedBg.setColor((tokens.accent & 0x00FFFFFF) | 0x26000000);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focusedBg);
+        states.addState(new int[]{android.R.attr.state_selected}, selectedBg);
+        states.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
+        return states;
     }
 
     @Override
@@ -64,6 +97,7 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
 
         View rootView = viewHolder.view;
         rootView.setFocusable(true);
+        rootView.setBackground(createFocusPillDrawable(rootView.getContext()));
 
         ImageView iconView = rootView.findViewById(R.id.header_icon);
         if (iconView != null) {
@@ -73,8 +107,6 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
                         .apply(ViewUtil.glideOptions().error(mDefaultIcon))
                         .listener(mErrorListener)
                         .into(iconView);
-
-                //ViewUtil.makeMonochrome(iconView);
             } else {
                 Drawable icon = mResId > 0 ? ContextCompat.getDrawable(rootView.getContext(), mResId) : mDefaultIcon;
                 iconView.setImageDrawable(icon);
@@ -90,14 +122,11 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
             } else {
                 label.setText(headerName);
             }
-            // #6618: Slim collapsible icon-only rail hides labels when unselected to expand card canvas.
+            // Drive slim-rail label visibility strictly via onSelectLevelChanged (NEVER clear Leanback's focus listener!).
             if (PlayerTweaksData.instance(rootView.getContext()).isSlimIconRailEnabled()) {
-                label.setVisibility(rootView.hasFocus() ? View.VISIBLE : View.GONE);
-                rootView.setOnFocusChangeListener((v, hasFocus) ->
-                        label.setVisibility(hasFocus ? View.VISIBLE : View.GONE));
+                label.setVisibility(rootView.hasFocus() || rootView.isSelected() ? View.VISIBLE : View.GONE);
             } else {
                 label.setVisibility(View.VISIBLE);
-                rootView.setOnFocusChangeListener(null);
             }
         }
     }
@@ -107,12 +136,21 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
         // NOP
     }
 
-    // TODO: This is a temporary fix. Remove me when leanback onCreateViewHolder no longer sets the
-    // mUnselectAlpha, and also assumes the xml inflation will return a RowHeaderView.
     @Override
     protected void onSelectLevelChanged(RowHeaderPresenter.ViewHolder holder) {
-        holder.view.setAlpha(mUnselectedAlpha + holder.getSelectLevel() *
-                (1.0f - mUnselectedAlpha));
+        float level = holder.getSelectLevel();
+        View view = holder.view;
+        view.setAlpha(mUnselectedAlpha + level * (1.0f - mUnselectedAlpha));
+        // Mirror selection level into View.setSelected so the focus/active pill state stays unmistakable.
+        view.setSelected(level > 0.5f);
+        TextView label = view.findViewById(R.id.header_label);
+        if (label != null) {
+            ThemeTokens tokens = CardStyleData.instance(view.getContext()).getTokens();
+            label.setTextColor(level > 0.5f || view.hasFocus() ? tokens.inkPrimary : tokens.inkResting);
+            if (PlayerTweaksData.instance(view.getContext()).isSlimIconRailEnabled()) {
+                label.setVisibility(level > 0.25f || view.hasFocus() ? View.VISIBLE : View.GONE);
+            }
+        }
     }
 
     private final RequestListener<Drawable> mErrorListener = new RequestListener<Drawable>() {

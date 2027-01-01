@@ -515,6 +515,8 @@ public class AppDialogUtil {
 
                         playerData.setAudioDelayMs(newDelayMs);
                         playerData.setAudioDelayEnabled(newDelayMs != 0);
+                        com.liskovsoft.smartyoutubetv2.common.misc.AudioDeviceSyncManager.instance(context)
+                                .saveCurrentDelayForActiveRoute(newDelayMs);
                         onSetCallback.run();
                         return true;
                     }

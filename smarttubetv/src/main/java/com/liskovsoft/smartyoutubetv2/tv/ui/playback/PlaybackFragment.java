@@ -70,6 +70,7 @@ import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.SubtitleManager;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.versions.renderer.CustomOverridesRenderersFactory;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.versions.selector.RestoreTrackSelector;
+import com.liskovsoft.smartyoutubetv2.common.misc.AudioDeviceSyncManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
@@ -243,6 +244,12 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             maybeReleasePlayer();
         }
 
+        // #5284: Deactivate MediaSession whenever playback leaves foreground without background audio/PiP
+        // so Android 14 never retains a phantom active session that throttles other apps.
+        if (mMediaSession != null && !isEngineBlocked() && !isInPIPMode()) {
+            mMediaSession.setActive(false);
+        }
+
         // Zero-video-pipe background audio: if player stays alive for background audio (not PIP),
         // disable the video renderer so ExoPlayer stops downloading and decoding video frames.
         if (mExoPlayerController != null && isEngineBlocked() && !isInPIPMode()) {
@@ -266,6 +273,26 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mPlaybackPresenter.onViewResumed();
         acquireWifiLock();
 
+        if (mMediaSession != null && !getPlayerTweaksData().isPlaybackNotificationsDisabled()) {
+            mMediaSession.setActive(true);
+        }
+
+        if (getContext() != null) {
+            AudioDeviceSyncManager.instance(getContext()).start((route, delayMs) -> {
+                if (getContext() != null) {
+                    PlayerData pd = PlayerData.instance(getContext());
+                    pd.setAudioDelayMs(delayMs);
+                    pd.setAudioDelayEnabled(delayMs != 0);
+                    com.liskovsoft.sharedutils.helpers.MessageHelpers.showMessage(
+                            getContext(),
+                            AudioDeviceSyncManager.routeLabel(route) + " audio sync: " + delayMs + " ms");
+                    if (mPlayer != null) {
+                        restartEngine();
+                    }
+                }
+            });
+        }
+
         showHideWidgets(true); // PIP mode fix
         blockEngine(false); // reset bg mode
         //ExoPlayerInitializer.enableAudioFocus(mPlayer, true); // Restore focus after PIP
@@ -278,6 +305,14 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         // NOTE: don't move this into another place! Multiple components rely on it.
         mPlaybackPresenter.onViewPaused();
         releaseWifiLock();
+
+        if (getContext() != null) {
+            AudioDeviceSyncManager.instance(getContext()).stop();
+        }
+
+        if (mMediaSession != null && !isEngineBlocked() && !isInPIPMode()) {
+            mMediaSession.setActive(false);
+        }
 
         if (Util.SDK_INT <= 23) {
             maybeReleasePlayer();

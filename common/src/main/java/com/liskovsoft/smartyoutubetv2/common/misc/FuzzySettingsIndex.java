@@ -205,6 +205,8 @@ public final class FuzzySettingsIndex {
         list.add(new Entry("Video Buffer Size & Network Engine", "Video Player", "buffer low medium high ram sabr dash okhttp", player));
         list.add(new Entry("Playback Speed & Remember Speed", "Video Player", "speed playback rate remember debounce", player));
         list.add(new Entry("Audio Language, Pitch & Volume Boost", "Video Player", "audio volume boost pitch language track original dub", player));
+        list.add(new Entry("Late-Night Cinema Mode (Dialogue DRC)", "Video Player", "night mode cinema dialogue drc compressor loud quiet audio", player));
+        list.add(new Entry("Auto Per-Device Audio Sync (BT / HDMI ARC)", "Video Player", "bluetooth audio sync delay hdmi arc earc usb speaker lip", player));
         list.add(new Entry("Tunneled Playback & Developer Tweaks", "Video Player", "tunnel tunneled hardware decoder tweaks debug", player));
         list.add(new Entry("Stealth Seek Pill & Seek Interval", "Video Player", "seek stealth pill rewind forward step interval", player));
         list.add(new Entry("Auto-Hide Pause HUD & Controls Timeout", "Video Player", "hud overlay controls hide timeout pause", player));
@@ -237,6 +239,7 @@ public final class FuzzySettingsIndex {
         list.add(new Entry("Sign In, Switch Accounts & QR Login", "Accounts", "account login sign in qr oauth profile", accounts));
         list.add(new Entry("App Language & YouTube Country", "Language", "language locale country region", lang));
         list.add(new Entry("Link with TV Code (YouTube Cast / Lounge)", "Remote Control", "cast lounge tv code phone remote link", remote));
+        list.add(new Entry("Phone Companion (LAN Browser)", "Remote Control", "lan companion phone browser keyboard url qr wifi 8765", remote));
         list.add(new Entry("Voice Search, Keyboard & Search History", "Search", "search voice mic keyboard history", search));
         list.add(new Entry("Backup & Restore Settings (Local / Google Drive)", "Backup", "backup restore export import zip gdrive", backup));
         list.add(new Entry("Check for Updates, Version & Changelog", "About", "update version changelog release github", about));

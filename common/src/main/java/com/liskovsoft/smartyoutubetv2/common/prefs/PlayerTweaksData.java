@@ -125,6 +125,7 @@ public class PlayerTweaksData implements ProfileChangeListener {
     private boolean mIsAutoMuteProfanityEnabled;
     private boolean mIsEnhancedCaptionsEnabled;
     private boolean mIsSidebarGroupsCollapsed;
+    private boolean mIsNightModeAudioEnabled;
     private final Runnable mPersistDataInt = this::persistDataInt;
 
     private PlayerTweaksData(Context context) {
@@ -845,6 +846,16 @@ public class PlayerTweaksData implements ProfileChangeListener {
         persistData();
     }
 
+    public boolean isNightModeAudioEnabled() {
+        return mIsNightModeAudioEnabled;
+    }
+
+    public void setNightModeAudioEnabled(boolean enable) {
+        mIsNightModeAudioEnabled = enable;
+        com.google.android.exoplayer2.audio.NightModeAudioProcessor.setGlobalEnabled(enable);
+        persistData();
+    }
+
     private void restoreData() {
         String data = mPrefs.getProfileData(VIDEO_PLAYER_TWEAKS_DATA);
 
@@ -933,6 +944,8 @@ public class PlayerTweaksData implements ProfileChangeListener {
         mIsAutoMuteProfanityEnabled = Helpers.parseBoolean(split, 74, false);
         mIsEnhancedCaptionsEnabled = Helpers.parseBoolean(split, 75, false);
         mIsSidebarGroupsCollapsed = Helpers.parseBoolean(split, 76, false);
+        mIsNightModeAudioEnabled = Helpers.parseBoolean(split, 77, false);
+        com.google.android.exoplayer2.audio.NightModeAudioProcessor.setGlobalEnabled(mIsNightModeAudioEnabled);
 
         updateDefaultValues();
     }
@@ -965,7 +978,7 @@ public class PlayerTweaksData implements ProfileChangeListener {
                 mIsClockHudOnlyEnabled, mClockOpacityPercent, mIsMinimalProgressHairlineEnabled, mIsHideAutoChaptersEnabled,
                 mIsExcludeSubGroupChannelsEnabled, mIsSlimIconRailEnabled, mIsChatSideBySideEnabled,
                 mIsAutoRemoveWatchLaterEnabled, mIsAutoMuteProfanityEnabled, mIsEnhancedCaptionsEnabled,
-                mIsSidebarGroupsCollapsed
+                mIsSidebarGroupsCollapsed, mIsNightModeAudioEnabled
                 ));
     }
 

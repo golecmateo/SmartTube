@@ -76,6 +76,7 @@ public final class DebugInfoManager implements Runnable, Player.EventListener {
     private final List<Pair<String, String>> mVideoInfo = new ArrayList<>();
     private final List<Pair<String, String>> mDisplayModeId = new ArrayList<>();
     private final List<Pair<String, String>> mDisplayInfo = new ArrayList<>();
+    private final StringBuilder mHealthSb = new StringBuilder(96);
     private final String mAppVersion;
 
     /**
@@ -204,6 +205,7 @@ public final class DebugInfoManager implements Runnable, Player.EventListener {
 
         updateRareChangedValues();
 
+        appendEngineHealthPill();
         appendVideoInfo();
         appendRuntimeInfo();
         appendPlayerState();
@@ -228,6 +230,35 @@ public final class DebugInfoManager implements Runnable, Player.EventListener {
         updateVideoInfo();
         updateDisplayModeId();
         updateDisplayInfo();
+    }
+
+    private void appendEngineHealthPill() {
+        mHealthSb.setLength(0);
+        Format v = mPlayer.getVideoFormat();
+        Format a = mPlayer.getAudioFormat();
+        if (v != null) {
+            mHealthSb.append(v.height).append('p');
+            if (v.frameRate > 0) {
+                mHealthSb.append((int) Math.round(v.frameRate));
+            }
+            String vMime = getFormatMimeType(v);
+            if (vMime != null) {
+                mHealthSb.append(' ').append(vMime);
+            }
+        }
+        if (a != null) {
+            String aMime = getFormatMimeType(a);
+            if (aMime != null) {
+                if (mHealthSb.length() > 0) mHealthSb.append(" \u00B7 ");
+                mHealthSb.append(aMime);
+            }
+        }
+        int bufSec = Math.max(0, (int) ((mPlayer.getBufferedPosition() - mPlayer.getCurrentPosition()) / 1_000L));
+        if (mHealthSb.length() > 0) mHealthSb.append(" \u00B7 ");
+        mHealthSb.append("buf ").append(bufSec).append("s \u00B7 heap ")
+                .append(DeviceHelpers.getAllocatedHeapMemoryMB()).append('/')
+                .append(DeviceHelpers.getMaxHeapMemoryMB()).append("MB");
+        appendRow("Engine health", mHealthSb.toString());
     }
 
     private void appendVideoInfo() {

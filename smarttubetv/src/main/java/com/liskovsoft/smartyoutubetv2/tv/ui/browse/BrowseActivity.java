@@ -16,6 +16,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.flatcard.FlatVideoCardView;
 
 public class BrowseActivity extends LeanbackActivity {
     private static final String TAG = BrowseActivity.class.getSimpleName();
@@ -113,6 +114,7 @@ public class BrowseActivity extends LeanbackActivity {
         if (!isFinishing() && getViewManager().getTopView() == PlaybackView.class) {
             ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
             if (am != null && Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice()) {
+                FlatVideoCardView.clearTextLayoutCache();
                 BrowsePresenter.instance(this).captureBackSnapshot();
                 finishReally();
             }

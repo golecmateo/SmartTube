@@ -36,9 +36,17 @@ public class VolumeBooster implements AudioListener, TickleListener {
             return;
         }
 
-        // NOTE: 5.1 audio cannot be boosted (format isn't supported error)
-        if (mPlayer != null && mPlayer.getAudioFormat() != null && mPlayer.getAudioFormat().channelCount > 2) {
-            return;
+        // #6258: 5.1 surround & compressed HDMI passthrough (AC3/EAC3/DTS/TrueHD) cannot use LoudnessEnhancer.
+        // Explicitly release any prior stereo booster attached to this audioSessionId so passthrough init succeeds!
+        if (mPlayer != null && mPlayer.getAudioFormat() != null) {
+            com.google.android.exoplayer2.Format fmt = mPlayer.getAudioFormat();
+            String mime = fmt.sampleMimeType;
+            boolean isPassthrough = mime != null && (mime.contains("ac3") || mime.contains("ec3")
+                    || mime.contains("dts") || mime.contains("true-hd") || mime.contains("eac3"));
+            if (fmt.channelCount > 2 || isPassthrough) {
+                release();
+                return;
+            }
         }
 
         Log.d(TAG, "Audio session id is %s, supported gain %s", audioSessionId, LoudnessEnhancer.PARAM_TARGET_GAIN_MB);

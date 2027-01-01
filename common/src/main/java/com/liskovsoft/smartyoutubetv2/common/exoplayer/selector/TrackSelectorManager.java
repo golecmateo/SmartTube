@@ -830,10 +830,11 @@ public class TrackSelectorManager implements TrackSelectorCallback {
         Format format = mediaTrack.format;
 
         if (!mIsMergedSource) {
-            // #6030: Deduplicate identical audio tracks in SABR/DASH manifests by (itag/id, lang, mime, channels, bitrate)
-            // so retry loops do not waste cycles switching across identical duplicate entries.
+            // #6030 & #6651: Deduplicate identical audio tracks in SABR/DASH manifests while preserving
+            // Voice Boost (isVb) and DRC (isDrc) discriminators so switching to Voice Boost works cleanly.
             if (mediaTrack instanceof AudioTrack && format != null) {
-                String audioKey = "aud|" + format.id + "|" + format.language + "|" + format.sampleMimeType + "|" + format.channelCount;
+                String audioKey = "aud|" + format.id + "|" + format.language + "|" + format.sampleMimeType
+                        + "|" + format.channelCount + "|" + TrackSelectorUtil.isVb(format) + "|" + TrackSelectorUtil.isDrc(format);
                 Integer existingBitrate = mBlacklist.get(audioKey);
                 if (existingBitrate != null && existingBitrate == format.bitrate) {
                     return false;

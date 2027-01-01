@@ -1,20 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Two-stop cinematic player scrim (#6055): clear center 46%, dark top 22% & bottom 32% with 0 blur cost -->
+<!-- Deepened 3-stop cinematic player scrim (#6055): clear upper-center video, high-contrast title/controls even over bright white slides -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:gravity="top" android:height="158dp">
+    <item android:gravity="top" android:height="140dp">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#BF000000"
+                android:startColor="#CC000000"
                 android:endColor="#00000000"
                 android:type="linear" />
         </shape>
     </item>
-    <item android:gravity="bottom" android:height="230dp">
+    <item android:gravity="bottom" android:height="320dp">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="90"
-                android:startColor="#DF000000"
+                android:startColor="#F2000000"
+                android:centerColor="#A6000000"
+                android:centerY="0.58"
                 android:endColor="#00000000"
                 android:type="linear" />
         </shape>

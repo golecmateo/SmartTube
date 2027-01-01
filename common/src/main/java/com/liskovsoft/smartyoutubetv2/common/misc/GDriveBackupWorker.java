@@ -113,6 +113,12 @@ public class GDriveBackupWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
+        // #6634: Re-verify user preference at execution time; self-cancel stale WorkManager jobs when set to None.
+        if (GeneralData.instance(getApplicationContext()).getGDriveBackupFreqDays() <= 0) {
+            cancel(getApplicationContext());
+            return Result.success();
+        }
+
         if (BackupSettingsPresenter.hasInstance()) {
             return Result.retry();
         }

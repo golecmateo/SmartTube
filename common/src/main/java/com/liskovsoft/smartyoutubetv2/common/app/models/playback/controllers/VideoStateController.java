@@ -11,6 +11,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerU
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
+import com.liskovsoft.smartyoutubetv2.common.misc.LiveEdgeCatchupController;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.ScreensaverManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
@@ -40,6 +41,8 @@ public class VideoStateController extends BasePlayerController {
     @Nullable
     private Boolean mRestoreLiveEdge;
     private long mSleepTimerStartMs;
+    private final LiveEdgeCatchupController mLiveEdgeCatchup = new LiveEdgeCatchupController();
+    private boolean mApplyingLiveCatchup;
 
     @Override
     public void onInit() {
@@ -71,6 +74,7 @@ public class VideoStateController extends BasePlayerController {
 
         if (!item.equals(getVideo())) {
             mNewVideoTimeMs = System.currentTimeMillis();
+            mLiveEdgeCatchup.reset();
         }
 
         setPlayEnabled(true); // video just added
@@ -165,7 +169,30 @@ public class VideoStateController extends BasePlayerController {
             saveState();
         }
 
+        applyLiveEdgeCatchup();
         checkSleepTimer();
+    }
+
+    private void applyLiveEdgeCatchup() {
+        if (getPlayer() == null || getVideo() == null || !getVideo().isLive
+                || !getPlayer().isPlaying() || !getPlayerTweaksData().isLiveEdgeEnabled()) {
+            return;
+        }
+        long durationMs = getPlayer().getDurationMs();
+        long posMs = getPlayer().getPositionMs();
+        if (durationMs <= 0 || posMs <= 0) {
+            return;
+        }
+        float userSpeed = getPlayerData().getSpeed(getVideo().channelId);
+        float desired = mLiveEdgeCatchup.computePlaybackSpeed(durationMs - posMs, userSpeed);
+        if (Math.abs(getPlayer().getSpeed() - desired) > 0.005f) {
+            mApplyingLiveCatchup = true;
+            try {
+                getPlayer().setSpeed(desired);
+            } finally {
+                mApplyingLiveCatchup = false;
+            }
+        }
     }
 
     private void checkSleepTimer() {
@@ -179,6 +206,10 @@ public class VideoStateController extends BasePlayerController {
             getPlayer().setTitle(getContext().getString(R.string.player_sleep_timer)
                     + " (" + getContext().getResources().getQuantityString(R.plurals.hours, (int) sleepHours, Helpers.toString(sleepHours)) + ")");
             getPlayer().showOverlay(true);
+            // #6447: Explicitly clear FLAG_KEEP_SCREEN_ON so TV enters standby cleanly (prevents all-night OLED burn-in).
+            if (getActivity() != null && getActivity().getWindow() != null) {
+                getActivity().getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
             Helpers.enableScreensaver(getActivity());
         }
     }
@@ -289,6 +320,10 @@ public class VideoStateController extends BasePlayerController {
         // Live stream starts to buffer after the end
         showHideScreensaver(true);
 
+        if (getVideo() != null && getVideo().isLive) {
+            mLiveEdgeCatchup.onLiveStall();
+        }
+
         initRestoreLiveEdge();
     }
 
@@ -300,7 +335,7 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onSpeedChanged(float speed) {
-        if (getVideo() == null) {
+        if (getVideo() == null || mApplyingLiveCatchup) {
             return;
         }
 

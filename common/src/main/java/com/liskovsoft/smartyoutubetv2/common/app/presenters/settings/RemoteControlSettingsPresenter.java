@@ -12,6 +12,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AddDevicePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
+import com.liskovsoft.smartyoutubetv2.common.misc.LocalWebCompanion;
 import com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity;
 import com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData;
 import com.liskovsoft.sharedutils.rx.RxHelper;
@@ -58,6 +59,7 @@ public class RemoteControlSettingsPresenter extends BasePresenter<Void> {
 
         appendDeviceLinkSwitch(settingsPresenter);
         appendDialSwitch(settingsPresenter);
+        appendLanCompanionButton(settingsPresenter);
         appendAddDeviceButton(settingsPresenter);
         appendRemoveAllDevicesButton(settingsPresenter);
         appendMiscCategory(settingsPresenter);
@@ -95,6 +97,27 @@ public class RemoteControlSettingsPresenter extends BasePresenter<Void> {
                 );
             }
         }, mRemoteControlData.isDialEnabled()));
+    }
+
+    private void appendLanCompanionButton(AppDialogPresenter settingsPresenter) {
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.remote_lan_companion), option -> {
+                    LocalWebCompanion companion = new LocalWebCompanion(getContext());
+                    String url = companion.startAndGetUrl();
+                    if (url == null) {
+                        MessageHelpers.showLongMessage(getContext(), "Could not start LAN companion on port 8765");
+                        return;
+                    }
+                    AppDialogPresenter dialog = AppDialogPresenter.instance(getContext());
+                    dialog.appendLongTextCategory(
+                            getContext().getString(R.string.remote_lan_companion),
+                            UiOptionItem.from("Open this URL on your phone browser (same Wi-Fi):\n\n"
+                                    + url
+                                    + "\n\nSupports Search, Play URL/ID, Blocked Keywords, and Card Skin / Accent.\n"
+                                    + "Server stops automatically when you close this dialog (0 B RAM when closed).")
+                    );
+                    dialog.showDialog(getContext().getString(R.string.remote_lan_companion), companion::stop);
+                }));
     }
 
     private void appendAddDeviceButton(AppDialogPresenter settingsPresenter) {
