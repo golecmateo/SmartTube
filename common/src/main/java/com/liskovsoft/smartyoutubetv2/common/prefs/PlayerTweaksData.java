@@ -121,6 +121,10 @@ public class PlayerTweaksData implements ProfileChangeListener {
     private boolean mIsExcludeSubGroupChannelsEnabled;
     private boolean mIsSlimIconRailEnabled;
     private boolean mIsChatSideBySideEnabled;
+    private boolean mIsAutoRemoveWatchLaterEnabled;
+    private boolean mIsAutoMuteProfanityEnabled;
+    private boolean mIsEnhancedCaptionsEnabled;
+    private boolean mIsSidebarGroupsCollapsed;
     private final Runnable mPersistDataInt = this::persistDataInt;
 
     private PlayerTweaksData(Context context) {
@@ -805,6 +809,42 @@ public class PlayerTweaksData implements ProfileChangeListener {
         persistData();
     }
 
+    public boolean isAutoRemoveWatchLaterEnabled() {
+        return mIsAutoRemoveWatchLaterEnabled;
+    }
+
+    public void setAutoRemoveWatchLaterEnabled(boolean enable) {
+        mIsAutoRemoveWatchLaterEnabled = enable;
+        persistData();
+    }
+
+    public boolean isAutoMuteProfanityEnabled() {
+        return mIsAutoMuteProfanityEnabled;
+    }
+
+    public void setAutoMuteProfanityEnabled(boolean enable) {
+        mIsAutoMuteProfanityEnabled = enable;
+        persistData();
+    }
+
+    public boolean isEnhancedCaptionsEnabled() {
+        return mIsEnhancedCaptionsEnabled;
+    }
+
+    public void setEnhancedCaptionsEnabled(boolean enable) {
+        mIsEnhancedCaptionsEnabled = enable;
+        persistData();
+    }
+
+    public boolean isSidebarGroupsCollapsed() {
+        return mIsSidebarGroupsCollapsed;
+    }
+
+    public void setSidebarGroupsCollapsed(boolean collapsed) {
+        mIsSidebarGroupsCollapsed = collapsed;
+        persistData();
+    }
+
     private void restoreData() {
         String data = mPrefs.getProfileData(VIDEO_PLAYER_TWEAKS_DATA);
 
@@ -889,6 +929,10 @@ public class PlayerTweaksData implements ProfileChangeListener {
         mIsExcludeSubGroupChannelsEnabled = Helpers.parseBoolean(split, 70, false);
         mIsSlimIconRailEnabled = Helpers.parseBoolean(split, 71, false);
         mIsChatSideBySideEnabled = Helpers.parseBoolean(split, 72, true);
+        mIsAutoRemoveWatchLaterEnabled = Helpers.parseBoolean(split, 73, false);
+        mIsAutoMuteProfanityEnabled = Helpers.parseBoolean(split, 74, false);
+        mIsEnhancedCaptionsEnabled = Helpers.parseBoolean(split, 75, false);
+        mIsSidebarGroupsCollapsed = Helpers.parseBoolean(split, 76, false);
 
         updateDefaultValues();
     }
@@ -919,7 +963,9 @@ public class PlayerTweaksData implements ProfileChangeListener {
                 mIsQuickSkipShortsAltEnabled, mIsQuickSkipVideosAltEnabled, mIsAudioTimeStretchingEnabled, mIsQueueRespectsPlaybackMode, null,
                 mIsLiveEdgeEnabled, mIsQuickSkipChaptersEnabled, mIsHideHudWhilePausedEnabled, mIsStealthSeekEnabled,
                 mIsClockHudOnlyEnabled, mClockOpacityPercent, mIsMinimalProgressHairlineEnabled, mIsHideAutoChaptersEnabled,
-                mIsExcludeSubGroupChannelsEnabled, mIsSlimIconRailEnabled, mIsChatSideBySideEnabled
+                mIsExcludeSubGroupChannelsEnabled, mIsSlimIconRailEnabled, mIsChatSideBySideEnabled,
+                mIsAutoRemoveWatchLaterEnabled, mIsAutoMuteProfanityEnabled, mIsEnhancedCaptionsEnabled,
+                mIsSidebarGroupsCollapsed
                 ));
     }
 

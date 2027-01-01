@@ -314,6 +314,7 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
   private long renderTimeLimitMs;
   private float rendererOperatingRate;
   @Nullable private MediaCodec codec;
+  @Nullable private C2AsyncAudioCallback asyncAudioCallback;
   @Nullable private Format codecFormat;
   private float codecOperatingRate;
   @Nullable private ArrayDeque<MediaCodecInfo> availableCodecInfos;
@@ -627,6 +628,10 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     largestQueuedPresentationTimeUs = C.TIME_UNSET;
     lastBufferInStreamPresentationTimeUs = C.TIME_UNSET;
     try {
+      if (asyncAudioCallback != null) {
+        asyncAudioCallback.shutdown();
+        asyncAudioCallback = null;
+      }
       if (codec != null) {
         decoderCounters.decoderReleaseCount++;
         try {
@@ -827,7 +832,11 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
       return true;
     }
 
-    codec.flush();
+    if (asyncAudioCallback != null) {
+      asyncAudioCallback.flush(codec);
+    } else {
+      codec.flush();
+    }
     resetInputBuffer();
     resetOutputBuffer();
     codecHotswapDeadlineMs = C.TIME_UNSET;
@@ -966,11 +975,23 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     if (codecOperatingRate <= assumedMinimumCodecOperatingRate) {
       codecOperatingRate = CODEC_OPERATING_RATE_UNSET;
     }
+    C2AsyncAudioCallback pendingAsyncCallback = null;
     try {
       codecInitializingTimestamp = SystemClock.elapsedRealtime();
       TraceUtil.beginSection("createCodec:" + codecName);
       codec = MediaCodec.createByCodecName(codecName);
       TraceUtil.endSection();
+      if (Util.SDK_INT >= 29 && shouldUseAsyncC2AudioCallback(codecInfo)) {
+        try {
+          pendingAsyncCallback = new C2AsyncAudioCallback();
+          pendingAsyncCallback.attach(codec);
+        } catch (Throwable t) {
+          if (pendingAsyncCallback != null) {
+            pendingAsyncCallback.shutdown();
+            pendingAsyncCallback = null;
+          }
+        }
+      }
       TraceUtil.beginSection("configureCodec");
       configureCodec(codecInfo, codec, inputFormat, crypto, codecOperatingRate);
       TraceUtil.endSection();
@@ -980,6 +1001,9 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
       codecInitializedTimestamp = SystemClock.elapsedRealtime();
       getCodecBuffers(codec);
     } catch (Exception e) {
+      if (pendingAsyncCallback != null) {
+        pendingAsyncCallback.shutdown();
+      }
       if (codec != null) {
         resetCodecBuffers();
         codec.release();
@@ -988,6 +1012,7 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     }
 
     this.codec = codec;
+    this.asyncAudioCallback = pendingAsyncCallback;
     this.codecInfo = codecInfo;
     this.codecOperatingRate = codecOperatingRate;
     codecFormat = inputFormat;
@@ -1102,7 +1127,17 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     }
 
     if (inputIndex < 0) {
-      inputIndex = codec.dequeueInputBuffer(0);
+      if (asyncAudioCallback != null) {
+        if (asyncAudioCallback.hasPendingException()) {
+          MediaCodec.CodecException asyncEx = asyncAudioCallback.consumeException();
+          if (asyncEx != null) {
+            throw asyncEx;
+          }
+        }
+        inputIndex = asyncAudioCallback.dequeueInputBufferIndex();
+      } else {
+        inputIndex = codec.dequeueInputBuffer(0);
+      }
       if (inputIndex < 0) {
         if (log.allowVerbose()) {
           log.v("dequeueInputBuffer returned " + inputIndex + "... returning false");
@@ -1415,6 +1450,10 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     return readSource(formatHolder, buffer, false);
   }
 
+  protected boolean shouldUseAsyncC2AudioCallback(MediaCodecInfo codecInfo) {
+    return false;
+  }
+
   protected boolean shouldSkipRenderPass() {
     return false;
   }
@@ -1600,7 +1639,15 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     }
     if (!hasOutputBuffer()) {
       int outputIndex;
-      if (codecNeedsEosOutputExceptionWorkaround && codecReceivedEos) {
+      if (asyncAudioCallback != null) {
+        if (asyncAudioCallback.hasPendingException()) {
+          MediaCodec.CodecException asyncEx = asyncAudioCallback.consumeException();
+          if (asyncEx != null) {
+            throw asyncEx;
+          }
+        }
+        outputIndex = asyncAudioCallback.dequeueOutputBufferIndex(outputBufferInfo);
+      } else if (codecNeedsEosOutputExceptionWorkaround && codecReceivedEos) {
         try {
           outputIndex =
               codec.dequeueOutputBuffer(outputBufferInfo, getDequeueOutputBufferTimeoutUs());
@@ -1714,7 +1761,9 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
    * Processes a new output format.
    */
   private void processOutputFormat() throws ExoPlaybackException {
-    MediaFormat format = codec.getOutputFormat();
+    MediaFormat format = (asyncAudioCallback != null && asyncAudioCallback.getOutputFormat() != null)
+        ? asyncAudioCallback.getOutputFormat()
+        : codec.getOutputFormat();
     if (codecAdaptationWorkaroundMode != ADAPTATION_WORKAROUND_MODE_NEVER
         && format.getInteger(MediaFormat.KEY_WIDTH) == ADAPTATION_WORKAROUND_SLICE_WIDTH_HEIGHT
         && format.getInteger(MediaFormat.KEY_HEIGHT) == ADAPTATION_WORKAROUND_SLICE_WIDTH_HEIGHT) {

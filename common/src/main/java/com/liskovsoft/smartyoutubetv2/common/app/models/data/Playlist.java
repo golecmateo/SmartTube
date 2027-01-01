@@ -1,7 +1,13 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.data;
 
+import android.content.Context;
+
+import com.liskovsoft.sharedutils.helpers.FileHelpers;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -246,6 +252,121 @@ public class Playlist {
 
     public List<Video> getChangedItems() {
         return Collections.unmodifiableList(mSyncedItems);
+    }
+
+    /** #5027: Interactive queue reordering — move item one slot earlier. */
+    public boolean moveUp(Video video) {
+        int idx = mPlaylist.indexOf(video);
+        if (idx <= 0) {
+            return false;
+        }
+        Collections.swap(mPlaylist, idx, idx - 1);
+        if (mCurrentIndex == idx) {
+            mCurrentIndex = idx - 1;
+        } else if (mCurrentIndex == idx - 1) {
+            mCurrentIndex = idx;
+        }
+        return true;
+    }
+
+    /** #5027: Interactive queue reordering — move item one slot later. */
+    public boolean moveDown(Video video) {
+        int idx = mPlaylist.indexOf(video);
+        if (idx < 0 || idx >= mPlaylist.size() - 1) {
+            return false;
+        }
+        Collections.swap(mPlaylist, idx, idx + 1);
+        if (mCurrentIndex == idx) {
+            mCurrentIndex = idx + 1;
+        } else if (mCurrentIndex == idx + 1) {
+            mCurrentIndex = idx;
+        }
+        return true;
+    }
+
+    private static final String QUEUE_FILE_NAME = "playback_queue_v1.dat";
+
+    /** #4699: Persist playback queue history atomically so queue survives TV restarts / OOM. */
+    public void saveToDisk(Context context) {
+        if (context == null) {
+            return;
+        }
+        saveToFile(new File(context.getApplicationContext().getFilesDir(), QUEUE_FILE_NAME));
+    }
+
+    public void saveToFile(File file) {
+        if (file == null) {
+            return;
+        }
+        try {
+            StringBuilder sb = new StringBuilder(mPlaylist.size() * 64);
+            sb.append(mCurrentIndex).append('\n');
+            int max = Math.min(mPlaylist.size(), 50);
+            for (int i = 0; i < max; i++) {
+                Video v = mPlaylist.get(i);
+                if (v == null || v.videoId == null) {
+                    continue;
+                }
+                sb.append(safeField(v.videoId)).append('\t')
+                  .append(safeField(v.getTitle())).append('\t')
+                  .append(safeField(v.getAuthor())).append('\t')
+                  .append(safeField(v.channelId)).append('\t')
+                  .append(safeField(v.cardImageUrl)).append('\n');
+            }
+            FileHelpers.streamToFile(
+                    new ByteArrayInputStream(sb.toString().getBytes(StandardCharsets.UTF_8)),
+                    file);
+        } catch (Throwable ignored) {
+            // Best-effort persistence
+        }
+    }
+
+    /** #4699: Restore persisted queue once if current in-memory queue is empty. */
+    public void restoreFromDiskIfEmpty(Context context) {
+        if (context == null || !mPlaylist.isEmpty()) {
+            return;
+        }
+        restoreFromFileIfEmpty(new File(context.getApplicationContext().getFilesDir(), QUEUE_FILE_NAME));
+    }
+
+    public void restoreFromFileIfEmpty(File file) {
+        if (file == null || !file.exists() || !mPlaylist.isEmpty()) {
+            return;
+        }
+        try {
+            String raw = FileHelpers.getFileContents(file);
+            if (raw == null || raw.isEmpty()) {
+                return;
+            }
+            String[] lines = raw.split("\n");
+            if (lines.length < 2) {
+                return;
+            }
+            int savedIdx = Integer.parseInt(lines[0].trim());
+            for (int i = 1; i < lines.length; i++) {
+                String[] parts = lines[i].split("\t", -1);
+                if (parts.length < 1 || parts[0].isEmpty()) {
+                    continue;
+                }
+                Video v = new Video();
+                v.videoId = parts[0];
+                v.title = parts.length > 1 && !parts[1].isEmpty() ? parts[1] : null;
+                v.secondTitle = parts.length > 2 && !parts[2].isEmpty() ? parts[2] : null;
+                v.channelId = parts.length > 3 && !parts[3].isEmpty() ? parts[3] : null;
+                v.cardImageUrl = parts.length > 4 && !parts[4].isEmpty() ? parts[4] : null;
+                v.fromQueue = true;
+                mPlaylist.add(v);
+            }
+            if (!mPlaylist.isEmpty()) {
+                mCurrentIndex = Math.max(0, Math.min(savedIdx, mPlaylist.size() - 1));
+            }
+        } catch (Throwable ignored) {
+            // Ignore malformed cache
+        }
+    }
+
+    private static String safeField(String s) {
+        return s == null ? "" : s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
     }
 
     public boolean hasNext() {

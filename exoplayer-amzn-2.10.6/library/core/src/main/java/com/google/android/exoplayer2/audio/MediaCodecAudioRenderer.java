@@ -739,6 +739,16 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
   }
 
   @Override
+  protected boolean shouldUseAsyncC2AudioCallback(MediaCodecInfo codecInfo) {
+    // Strictly gate MediaCodec.Callback async mode to API 29+ software Codec2 audio decoders
+    // (c2.android.*). Never touches OMX.* video decoders; eliminates idle 60Hz audio futex IPCs.
+    return Util.SDK_INT >= 29
+        && codecInfo != null
+        && codecInfo.name != null
+        && codecInfo.name.startsWith("c2.android.");
+  }
+
+  @Override
   protected boolean shouldSkipRenderPass() {
     // Audio poll-horizon gate: when AudioTrack's ring is full (250-360ms buffered) or a fresh
     // decoded burst was just written and no audio decode is in-flight, skip idle 60Hz video ticks

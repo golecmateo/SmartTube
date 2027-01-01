@@ -44,7 +44,12 @@ import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.AccountCha
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import com.liskovsoft.mediaserviceinterfaces.data.ItemGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.providers.channelgroup.ChannelGroupServiceWrapper;
+import com.liskovsoft.sharedutils.okhttp.OkHttpManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.BlockedChannelData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.FeedHygieneData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.HomeRowComposerData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PinnedChannelBadgeData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
@@ -76,6 +81,27 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     private final BrowseProcessorManager mBrowseProcessor;
     private final List<Disposable> mActions;
     private final Runnable mRefreshSection = this::refresh;
+    // Phase L: 500ms DPAD focus-dwell speculative TLS pre-warm (zero view/history pollution).
+    private long mLastPrewarmMs;
+    private final Runnable mFocusDwellPrewarm = () -> {
+        long now = SystemClock.elapsedRealtime();
+        if (now - mLastPrewarmMs < 20_000L) {
+            return;
+        }
+        mLastPrewarmMs = now;
+        new Thread(() -> {
+            try {
+                okhttp3.Request req = new okhttp3.Request.Builder()
+                        .url("https://www.youtube.com/generate_204")
+                        .head()
+                        .build();
+                try (okhttp3.Response ignored = OkHttpManager.instance().getClient().newCall(req).execute()) {
+                    // Warms DNS + TLS 1.3 socket into shared OkHttp ConnectionPool before OK click.
+                }
+            } catch (Throwable ignored) {
+            }
+        }, "focus-prewarm").start();
+    };
     private BrowseSection mCurrentSection;
     private Video mCurrentVideo;
     private long mLastUpdateTimeMs = -1;
@@ -384,9 +410,15 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             getView().addSection(index++, section);
         }
 
+        boolean collapsePinned = PlayerTweaksData.instance(getContext()).isSidebarGroupsCollapsed();
         for (BrowseSection section : mSections) { // contains sections and pinned items!
             if (section.getId() == MediaGroup.TYPE_SETTINGS) {
                 section.setEnabled(true);
+            }
+
+            if (collapsePinned && section.getData() instanceof Video) {
+                getView().removeSection(section);
+                continue;
             }
 
             if (section.isEnabled()) {
@@ -495,6 +527,13 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         mCurrentVideo = item;
+
+        // Phase L: Schedule cancelable 500ms DPAD focus-dwell TLS pre-warm.
+        Utils.removeCallbacks(mFocusDwellPrewarm);
+        if (item != null && item.hasVideo() && getContext() != null
+                && CardStyleData.instance(getContext()).isFocusDwellPrewarmEnabled()) {
+            Utils.postDelayed(mFocusDwellPrewarm, 500L);
+        }
     }
 
     @Override
@@ -805,6 +844,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         AtomicInteger groupIndex = new AtomicInteger(-1);
 
+        // Phase L: Custom Home Row Composer — prepend user-pinned History / Subscriptions / Watch Later rows on Home.
+        if (section != null && section.getId() == MediaGroup.TYPE_HOME && getSignInService().isSigned()) {
+            appendCustomHomeRowsIfEnabled(section, groupIndex);
+        }
+
         Disposable updateAction = groups
                 .subscribe(
                         mediaGroups -> {
@@ -824,6 +868,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                                     videoGroup.setTitle(getContext().getString(R.string.suggestions));
                                 }
 
+                                filterFeedHygieneIfNeeded(section, videoGroup);
                                 recordSnapshotGroup(section, videoGroup);
                                 getView().updateSection(videoGroup);
                                 mBrowseProcessor.process(videoGroup);
@@ -876,7 +921,18 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                             }
 
                             VideoGroup videoGroup = VideoGroup.from(baseGroup, mediaGroup);
+                            if (section != null && section.getId() == MediaGroup.TYPE_SUBSCRIPTIONS) {
+                                // #6184: Zero-polling passive update of pinned channel new-upload badges.
+                                PinnedChannelBadgeData.instance(getContext()).recordSubscriptionsFeed(videoGroup.getVideos());
+                            } else if (section != null && section.getData() instanceof Video) {
+                                Video sectionData = (Video) section.getData();
+                                String latestId = videoGroup.getVideos() != null && !videoGroup.getVideos().isEmpty()
+                                        ? videoGroup.getVideos().get(0).videoId : null;
+                                PinnedChannelBadgeData.instance(getContext()).markChannelOpened(
+                                        sectionData.channelId, section.getTitle(), latestId);
+                            }
                             filterGroupedSubscriptionChannelsIfNeeded(section, videoGroup);
+                            filterFeedHygieneIfNeeded(section, videoGroup);
                             appendLocalHistory(videoGroup);
                             recordSnapshotGroup(section, videoGroup);
                             getView().updateSection(videoGroup);
@@ -890,6 +946,103 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                         }, () -> handleLoadError(null));
 
         mActions.add(updateAction);
+    }
+
+    private void appendCustomHomeRowsIfEnabled(BrowseSection section, AtomicInteger groupIndex) {
+        HomeRowComposerData composer = HomeRowComposerData.instance(getContext());
+        if (!composer.hasAnyCustomHomeRow()) {
+            return;
+        }
+        if (composer.isShowHistoryRow()) {
+            appendSingleCustomHomeRow(section, getContentService().getHistoryObserve(),
+                    getContext().getString(R.string.header_history), groupIndex);
+        }
+        if (composer.isShowSubscriptionsRow()) {
+            appendSingleCustomHomeRow(section, getContentService().getSubscriptionsObserve(),
+                    getContext().getString(R.string.header_subscriptions), groupIndex);
+        }
+        if (composer.isShowWatchLaterRow()) {
+            appendSingleCustomHomeRow(section, getContentService().getPlaylistsObserve(),
+                    getContext().getString(R.string.header_playlists), groupIndex);
+        }
+    }
+
+    private void appendSingleCustomHomeRow(BrowseSection section, Observable<MediaGroup> source,
+                                           String fallbackTitle, AtomicInteger groupIndex) {
+        if (source == null) {
+            return;
+        }
+        Disposable d = source.subscribe(
+                mediaGroup -> {
+                    if (getView() == null || mediaGroup == null || mediaGroup.isEmpty()) {
+                        return;
+                    }
+                    VideoGroup vg = VideoGroup.from(mediaGroup, section, groupIndex.incrementAndGet());
+                    if (TextUtils.isEmpty(vg.getTitle())) {
+                        vg.setTitle(fallbackTitle);
+                    }
+                    filterFeedHygieneIfNeeded(section, vg);
+                    recordSnapshotGroup(section, vg);
+                    getView().updateSection(vg);
+                },
+                error -> Log.d(TAG, "Custom home row skipped: %s", error.getMessage())
+        );
+        mActions.add(d);
+    }
+
+    /**
+     * #5883, #6718, #6710, #6319, #5336, #3867: Upstream Smart Feed Hygiene filter & sort.
+     * Drops blocked keywords (zero-regex char[][]), bedtime-exceeding videos, Home mixes,
+     * and unwanted playlist Shorts/Videos before cards reach Leanback/Glide.
+     */
+    private void filterFeedHygieneIfNeeded(BrowseSection section, VideoGroup videoGroup) {
+        if (videoGroup == null) {
+            return;
+        }
+        FeedHygieneData hygiene = FeedHygieneData.instance(getContext());
+        if (!hygiene.isAnyBrowseFilterActive()) {
+            return;
+        }
+        List<Video> videos = videoGroup.getVideos();
+        if (videos == null || videos.isEmpty()) {
+            return;
+        }
+        final int sectionId = section != null ? section.getId() : -1;
+        final boolean isHome = sectionId == MediaGroup.TYPE_HOME;
+        final boolean isPlaylistSection = sectionId == MediaGroup.TYPE_USER_PLAYLISTS;
+        final boolean hasKeywords = hygiene.hasBlockedKeywords();
+        final boolean hideMixes = isHome && hygiene.isHideHomeMixesEnabled();
+        boolean hasWatchLater = false;
+
+        for (int i = videos.size() - 1; i >= 0; i--) {
+            Video v = videos.get(i);
+            if (v == null) {
+                continue;
+            }
+            if ("WL".equals(v.playlistId)) {
+                hasWatchLater = true;
+            }
+            if (hideMixes && FeedHygieneData.isHomeMix(v)) {
+                videos.remove(i);
+                continue;
+            }
+            if (hasKeywords && (hygiene.matchesBlockedKeyword(v.getTitle())
+                    || hygiene.matchesBlockedKeyword(v.getAuthor()))) {
+                videos.remove(i);
+                continue;
+            }
+            if (hygiene.exceedsBedtimeCap(v)) {
+                videos.remove(i);
+                continue;
+            }
+            if ((isPlaylistSection || "WL".equals(v.playlistId)) && hygiene.shouldFilterPlaylistItem(v)) {
+                videos.remove(i);
+            }
+        }
+
+        if (hasWatchLater || (section != null && section.getData() instanceof Video && "WL".equals(((Video) section.getData()).playlistId))) {
+            hygiene.sortWatchLaterInPlace(videos);
+        }
     }
 
     /**

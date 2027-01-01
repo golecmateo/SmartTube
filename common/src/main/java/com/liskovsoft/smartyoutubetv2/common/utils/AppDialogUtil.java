@@ -1288,24 +1288,66 @@ public class AppDialogUtil {
         List<OptionItem> options = new ArrayList<>();
 
         Playlist playlist = Playlist.instance();
+        playlist.restoreFromDiskIfEmpty(context);
 
+        // #5027: Interactive Playback Queue Drawer — Play Now, Reorder (Move Up/Down), Remove, Clear.
         for (Video video : playlist.getAll()) {
             String title = video.getTitle();
             String author = video.getAuthor();
-            //options.add(0, UiOptionItem.from( // Add to start (recent videos on top)
-            options.add(UiOptionItem.from( // Add to end (like on mobile client)
-                    String.format("%s - %s", title != null ? title : "...", author != null ? author : "..."),
-                    optionItem -> {
-                        video.fromQueue = true;
-                        onClick.onClick(video);
-                        settingsPresenter.closeDialog();
-                    },
+            String label = String.format("%s - %s", title != null ? title : "...", author != null ? author : "...");
+            options.add(UiOptionItem.from(
+                    label,
+                    optionItem -> showQueueItemActions(context, video, onClick, settingsPresenter),
                     video == playlist.getCurrent())
             );
+        }
+
+        if (!playlist.getAll().isEmpty()) {
+            options.add(UiOptionItem.from(
+                    context.getString(R.string.queue_clear_all),
+                    opt -> {
+                        playlist.clear();
+                        playlist.saveToDisk(context);
+                        settingsPresenter.closeDialog();
+                    }));
         }
 
         settingsPresenter.appendRadioCategory(playbackQueueCategoryTitle, options);
 
         settingsPresenter.showDialog(playbackQueueCategoryTitle);
+    }
+
+    private static void showQueueItemActions(Context context, Video video, OnVideoClick onClick, AppDialogPresenter parentDialog) {
+        Playlist playlist = Playlist.instance();
+        AppDialogPresenter actions = AppDialogPresenter.instance(context);
+        List<OptionItem> items = new ArrayList<>(4);
+        items.add(UiOptionItem.from(context.getString(R.string.queue_play_now), opt -> {
+            video.fromQueue = true;
+            actions.closeDialog();
+            parentDialog.closeDialog();
+            onClick.onClick(video);
+        }));
+        items.add(UiOptionItem.from(context.getString(R.string.queue_move_up), opt -> {
+            if (playlist.moveUp(video)) {
+                playlist.saveToDisk(context);
+            }
+            actions.closeDialog();
+            showPlaybackQueueDialog(context, onClick);
+        }));
+        items.add(UiOptionItem.from(context.getString(R.string.queue_move_down), opt -> {
+            if (playlist.moveDown(video)) {
+                playlist.saveToDisk(context);
+            }
+            actions.closeDialog();
+            showPlaybackQueueDialog(context, onClick);
+        }));
+        items.add(UiOptionItem.from(context.getString(R.string.queue_remove), opt -> {
+            playlist.remove(video);
+            playlist.saveToDisk(context);
+            actions.closeDialog();
+            showPlaybackQueueDialog(context, onClick);
+        }));
+        actions.appendStringsCategory(video.getTitle() != null ? video.getTitle() : "...", items);
+        actions.showDialog(video.getTitle());
     }
 }

@@ -172,8 +172,37 @@ public class SuggestionsController extends BasePlayerController {
         ChapterItem nextChapter = getNextChapter();
         getPlayer().setPositionMs(nextChapter != null ? nextChapter.getStartTimeMs() : getPlayer().getDurationMs());
         if (nextChapter != null) {
-            MessageHelpers.showMessage(getContext(), nextChapter.getTitle());
+            int idx = mChapters != null ? mChapters.indexOf(nextChapter) + 1 : 0;
+            String label = (idx > 0 && mChapters != null)
+                    ? "Chapter " + idx + "/" + mChapters.size() + " • " + nextChapter.getTitle()
+                    : nextChapter.getTitle();
+            MessageHelpers.showMessage(getContext(), label);
         }
+    }
+
+    public void onPreviousChapter() {
+        if (getPlayer() == null || mChapters == null || mChapters.isEmpty()) {
+            return;
+        }
+
+        long positionMs = getPlayer().getPositionMs();
+        ChapterItem prevChapter = null;
+        int prevIdx = 0;
+        for (int i = mChapters.size() - 1; i >= 0; i--) {
+            ChapterItem chapter = mChapters.get(i);
+            if (chapter.getStartTimeMs() < (positionMs - 3_000)) {
+                prevChapter = chapter;
+                prevIdx = i + 1;
+                break;
+            }
+        }
+        if (prevChapter == null) {
+            prevChapter = mChapters.get(0);
+            prevIdx = 1;
+        }
+        getPlayer().setPositionMs(prevChapter.getStartTimeMs());
+        MessageHelpers.showMessage(getContext(),
+                "Chapter " + prevIdx + "/" + mChapters.size() + " • " + prevChapter.getTitle());
     }
 
     @Override
@@ -597,6 +626,10 @@ public class SuggestionsController extends BasePlayerController {
     }
 
     private void appendChaptersIfNeeded(MediaItemMetadata mediaItemMetadata) {
+        if (getPlayer() != null) {
+            // #3920: Piggyback "Most Replayed" heatmap from existing /next response (0 extra calls).
+            getPlayer().setSeekBarHeatmap(mediaItemMetadata != null ? mediaItemMetadata.getHeatmap() : null);
+        }
         List<ChapterItem> chapters = mediaItemMetadata.getChapters();
         // #6721: Hide YouTube AI auto-chapters while keeping creator-authored description chapters.
         if (chapters != null && getPlayerTweaksData().isHideAutoChaptersEnabled()

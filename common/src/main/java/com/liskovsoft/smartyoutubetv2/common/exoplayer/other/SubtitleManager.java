@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build.VERSION;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.accessibility.CaptioningManager;
@@ -20,17 +22,28 @@ import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.prefs.common.DataChangeBase.OnDataChange;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public class SubtitleManager implements TextOutput, OnDataChange {
     private static final String TAG = SubtitleManager.class.getSimpleName();
+    public interface ProfanityMuteListener {
+        void onProfanityMuteChanged(boolean muted);
+    }
+
+    private static final long PROFANITY_SAFETY_UNMUTE_MS = 2_200L;
     private final SubtitleView mSubtitleView;
     private final Context mContext;
     private final List<SubtitleStyle> mSubtitleStyles = new ArrayList<>();
     private final AppPrefs mPrefs;
     private final PlayerData mPlayerData;
+    private final PlayerTweaksData mPlayerTweaksData;
+    private final Handler mMuteHandler = new Handler(Looper.getMainLooper());
+    private ProfanityMuteListener mProfanityMuteListener;
+    private boolean mIsProfanityMuted;
+    private final Runnable mSafetyUnmuteRunnable = () -> setProfanityMuted(false);
     private CharSequence subsBuffer;
 
     public static class SubtitleStyle {
@@ -60,8 +73,68 @@ public class SubtitleManager implements TextOutput, OnDataChange {
         mSubtitleView = subtitleView;
         mPrefs = AppPrefs.instance(mContext);
         mPlayerData = PlayerData.instance(mContext);
+        mPlayerTweaksData = PlayerTweaksData.instance(mContext);
         mPlayerData.setOnChange(this);
         configureSubtitleView();
+    }
+
+    public void setProfanityMuteListener(ProfanityMuteListener listener) {
+        mProfanityMuteListener = listener;
+        if (listener == null) {
+            mMuteHandler.removeCallbacks(mSafetyUnmuteRunnable);
+            mIsProfanityMuted = false;
+        }
+    }
+
+    public void resetProfanityMute() {
+        setProfanityMuted(false);
+    }
+
+    private void setProfanityMuted(boolean muted) {
+        mMuteHandler.removeCallbacks(mSafetyUnmuteRunnable);
+        if (muted) {
+            mMuteHandler.postDelayed(mSafetyUnmuteRunnable, PROFANITY_SAFETY_UNMUTE_MS);
+        }
+        if (mIsProfanityMuted != muted) {
+            mIsProfanityMuted = muted;
+            if (mProfanityMuteListener != null) {
+                mProfanityMuteListener.onProfanityMuteChanged(muted);
+            }
+        }
+    }
+
+    /**
+     * #6325: Zero-allocation scan for YouTube auto-caption censored profanity markers ([__], [ __ ], [\u00A0__\u00A0]).
+     */
+    public static boolean containsCensoredProfanity(CharSequence text) {
+        if (text == null) {
+            return false;
+        }
+        final int len = text.length();
+        for (int i = 0; i < len - 3; i++) {
+            if (text.charAt(i) != '[') {
+                continue;
+            }
+            int j = i + 1;
+            while (j < len && (text.charAt(j) == ' ' || text.charAt(j) == '\u00A0')) {
+                j++;
+            }
+            int underscores = 0;
+            while (j < len && text.charAt(j) == '_') {
+                underscores++;
+                j++;
+            }
+            if (underscores < 2) {
+                continue;
+            }
+            while (j < len && (text.charAt(j) == ' ' || text.charAt(j) == '\u00A0')) {
+                j++;
+            }
+            if (j < len && text.charAt(j) == ']') {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -71,8 +144,26 @@ public class SubtitleManager implements TextOutput, OnDataChange {
 
     @Override
     public void onCues(List<Cue> cues) {
+        // #6325: Opt-in profanity auto-mute driven by YouTube auto-caption [__] markers.
+        if (mPlayerTweaksData != null && mPlayerTweaksData.isAutoMuteProfanityEnabled()) {
+            boolean hasProfanity = false;
+            if (cues != null) {
+                for (int i = 0, n = cues.size(); i < n; i++) {
+                    Cue c = cues.get(i);
+                    if (c != null && containsCensoredProfanity(c.text)) {
+                        hasProfanity = true;
+                        break;
+                    }
+                }
+            }
+            setProfanityMuted(hasProfanity);
+        } else if (mIsProfanityMuted) {
+            setProfanityMuted(false);
+        }
+
         if (mSubtitleView != null) {
-            mSubtitleView.setCues(forceCenterAlignment(cues));
+            boolean enhanced = mPlayerTweaksData != null && mPlayerTweaksData.isEnhancedCaptionsEnabled();
+            mSubtitleView.setCues(enhanced ? cues : forceCenterAlignment(cues));
         }
     }
 
@@ -130,8 +221,9 @@ public class SubtitleManager implements TextOutput, OnDataChange {
 
     private void configureSubtitleView() {
         if (mSubtitleView != null) {
-            // disable default style
-            mSubtitleView.setApplyEmbeddedStyles(false);
+            // #4625: Opt-in enhanced srv3/embedded caption styling; otherwise use clean TV style.
+            boolean enhanced = mPlayerTweaksData != null && mPlayerTweaksData.isEnhancedCaptionsEnabled();
+            mSubtitleView.setApplyEmbeddedStyles(enhanced);
 
             SubtitleStyle subtitleStyle = getSubtitleStyle();
 
@@ -143,7 +235,9 @@ public class SubtitleManager implements TextOutput, OnDataChange {
                 applyStyle(subtitleStyle);
             }
 
-            mSubtitleView.setBottomPaddingFraction(mPlayerData.getSubtitlePosition());
+            // #4625: 5% TV overscan safe-zone bottom clamp.
+            float clampedPos = Math.max(0.05f, Math.min(0.85f, mPlayerData.getSubtitlePosition()));
+            mSubtitleView.setBottomPaddingFraction(clampedPos);
         }
     }
 

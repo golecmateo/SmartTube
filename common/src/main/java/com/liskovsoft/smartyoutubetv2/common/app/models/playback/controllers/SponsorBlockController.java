@@ -18,6 +18,8 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegme
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.SponsorBlockSettingsPresenter;
+import com.liskovsoft.smartyoutubetv2.common.misc.SponsorBlockSubmitter;
+import com.liskovsoft.smartyoutubetv2.common.prefs.ChannelRulesData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SponsorBlockData;
 import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
@@ -42,6 +44,9 @@ public class SponsorBlockController extends BasePlayerController {
     private Disposable mSegmentsAction;
     private Observable<List<SponsorSegment>> mCachedSegmentsAction;
     private String mVideoId;
+    // #6048: In-player 3-step SponsorBlock submission & quick upvote/downvote state.
+    private long mPendingStartMs = -1L;
+    private String mLastSkippedSegmentUuid;
     private final Runnable mSegmentCheck = this::checkSegmentsAndReschedule;
 
     public static class SegmentAction {
@@ -165,6 +170,9 @@ public class SponsorBlockController extends BasePlayerController {
 
             if (foundSegments != null) {
                 SponsorSegment lastSegment = foundSegments.get(foundSegments.size() - 1);
+        if (lastSegment.getUuid() != null && !lastSegment.getUuid().isEmpty()) {
+            mLastSkippedSegmentUuid = lastSegment.getUuid();
+        }
                 setPositionMs(lastSegment.getEndMs());
             } else {
                 Video video = getVideo();
@@ -180,12 +188,103 @@ public class SponsorBlockController extends BasePlayerController {
     @Override
     public void onButtonLongClicked(int buttonId, int buttonState) {
         if (buttonId == R.id.action_content_block) {
+            showSponsorBlockActionDialog();
+        }
+    }
+
+    /**
+     * #6048: In-player 3-step SponsorBlock segment submission (Mark Start -> Mark End -> Category)
+     * plus 1-click Upvote/Downvote on the last skipped segment and quick access to settings.
+     */
+    private void showSponsorBlockActionDialog() {
+        if (getContext() == null || getPlayer() == null) {
+            return;
+        }
+        AppDialogPresenter dialog = AppDialogPresenter.instance(getContext());
+        List<OptionItem> options = new ArrayList<>();
+
+        long curPosMs = Math.max(0L, getPlayer().getPositionMs());
+        if (mPendingStartMs < 0L) {
+            options.add(UiOptionItem.from(
+                    getContext().getString(R.string.sb_mark_start) + " (" + (curPosMs / 1000L) + "s)",
+                    opt -> {
+                        mPendingStartMs = curPosMs;
+                        dialog.closeDialog();
+                        MessageHelpers.showMessage(getContext(),
+                                getContext().getString(R.string.sb_mark_start) + ": " + (mPendingStartMs / 1000L) + "s");
+                    }));
+        } else {
+            final long startMs = mPendingStartMs;
+            final long endMs = Math.max(startMs + 1000L, curPosMs);
+            options.add(UiOptionItem.from(
+                    getContext().getString(R.string.sb_mark_end_submit)
+                            + " (" + (startMs / 1000L) + "s -> " + (endMs / 1000L) + "s)",
+                    opt -> {
+                        dialog.closeDialog();
+                        showSubmitCategoryPicker(startMs, endMs);
+                    }));
+            options.add(UiOptionItem.from(
+                    getContext().getString(R.string.sb_mark_start) + " (Reset)",
+                    opt -> {
+                        mPendingStartMs = -1L;
+                        dialog.closeDialog();
+                    }));
+        }
+
+        if (mLastSkippedSegmentUuid != null && !mLastSkippedSegmentUuid.isEmpty()) {
+            final String uuid = mLastSkippedSegmentUuid;
+            options.add(UiOptionItem.from(getContext().getString(R.string.sb_upvote_last), opt -> {
+                dialog.closeDialog();
+                SponsorBlockSubmitter.voteSegmentAsync(getContext(), uuid, 1,
+                        (ok, msg) -> Utils.post(() -> MessageHelpers.showMessage(getContext(), msg)));
+            }));
+            options.add(UiOptionItem.from(getContext().getString(R.string.sb_downvote_last), opt -> {
+                dialog.closeDialog();
+                SponsorBlockSubmitter.voteSegmentAsync(getContext(), uuid, 0,
+                        (ok, msg) -> Utils.post(() -> MessageHelpers.showMessage(getContext(), msg)));
+            }));
+        }
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.content_block_provider), opt -> {
+            dialog.closeDialog();
             SponsorBlockSettingsPresenter.instance(getContext()).show(() -> {
                 if (getPlayer() != null) {
                     onVideoLoaded(getVideo());
                 }
             });
+        }));
+
+        dialog.appendStringsCategory(getContext().getString(R.string.content_block_provider), options);
+        dialog.showDialog(getContext().getString(R.string.content_block_provider));
+    }
+
+    private void showSubmitCategoryPicker(long startMs, long endMs) {
+        if (getContext() == null || getPlayer() == null || getVideo() == null) {
+            return;
         }
+        final String videoId = getVideo().videoId;
+        final long durationMs = Math.max(endMs, getPlayer().getDurationMs());
+        AppDialogPresenter catDialog = AppDialogPresenter.instance(getContext());
+        List<OptionItem> cats = new ArrayList<>();
+        String[][] pairs = {
+                {SponsorSegment.CATEGORY_SPONSOR, getContext().getString(R.string.content_block_sponsor)},
+                {SponsorSegment.CATEGORY_INTRO, getContext().getString(R.string.content_block_intro)},
+                {SponsorSegment.CATEGORY_OUTRO, getContext().getString(R.string.content_block_outro)},
+                {SponsorSegment.CATEGORY_SELF_PROMO, getContext().getString(R.string.content_block_self_promo)},
+                {SponsorSegment.CATEGORY_INTERACTION, getContext().getString(R.string.content_block_interaction)},
+                {SponsorSegment.CATEGORY_MUSIC_OFF_TOPIC, getContext().getString(R.string.content_block_music_off_topic)}
+        };
+        for (String[] p : pairs) {
+            final String catKey = p[0];
+            cats.add(UiOptionItem.from(p[1], opt -> {
+                mPendingStartMs = -1L;
+                catDialog.closeDialog();
+                SponsorBlockSubmitter.submitSegmentAsync(getContext(), videoId, startMs, endMs, catKey, durationMs,
+                        (ok, msg) -> Utils.post(() -> MessageHelpers.showMessage(getContext(), msg)));
+            }));
+        }
+        catDialog.appendStringsCategory(getContext().getString(R.string.sb_choose_category), cats);
+        catDialog.showDialog(getContext().getString(R.string.sb_choose_category));
     }
 
     private boolean checkVideo(Video video) {
@@ -201,6 +300,8 @@ public class SponsorBlockController extends BasePlayerController {
         }
 
         if (!Helpers.equals(mVideoId, item.videoId) || mCachedSegmentsAction == null) {
+            mPendingStartMs = -1L;
+            mLastSkippedSegmentUuid = null;
             // NOTE: SponsorBlock (when happened java.net.SocketTimeoutException) could block whole application with Schedulers.io()
             // Because Schedulers.io() reuses blocked threads in RxJava 2: https://github.com/ReactiveX/RxJava/issues/6542
             mCachedSegmentsAction = mMediaItemService.getSponsorSegmentsObserve(item.videoId, getSponsorBlockData().getEnabledCategories())
@@ -463,6 +564,9 @@ public class SponsorBlockController extends BasePlayerController {
         }
 
         SponsorSegment lastSegment = foundSegments.get(foundSegments.size() - 1);
+        if (lastSegment.getUuid() != null && !lastSegment.getUuid().isEmpty()) {
+            mLastSkippedSegmentUuid = lastSegment.getUuid();
+        }
 
         Integer resId = getSponsorBlockData().getLocalizedRes(lastSegment.getCategory());
         String skipMessage = resId != null ? getContext().getString(resId) : lastSegment.getCategory();
@@ -497,6 +601,7 @@ public class SponsorBlockController extends BasePlayerController {
     }
 
     private boolean isChannelExcluded(String channelId) {
-        return !mSkipExclude && getSponsorBlockData().isChannelExcluded(channelId);
+        return !mSkipExclude && (getSponsorBlockData().isChannelExcluded(channelId)
+                || ChannelRulesData.instance(getContext()).isSponsorBlockWhitelisted(channelId));
     }
 }

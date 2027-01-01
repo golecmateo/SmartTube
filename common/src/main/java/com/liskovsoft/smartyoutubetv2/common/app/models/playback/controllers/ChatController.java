@@ -16,11 +16,13 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import io.reactivex.disposables.Disposable;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 
 public class ChatController extends BasePlayerController {
     private static final String TAG = ChatController.class.getSimpleName();
+    private static final int MAX_PAUSED_BUFFER = 60;
     /**
      * NOTE: Don't remove duplicates! They contain different chars.
      */
@@ -28,6 +30,10 @@ public class ChatController extends BasePlayerController {
     private LiveChatService mChatService;
     private Disposable mChatAction;
     private String mLiveChatKey;
+    private ChatReceiver mChatReceiver;
+    // #5852 / #4702: Bounded 60-item VOD replay queue paused cleanly when video is paused.
+    private final ArrayDeque<ChatItem> mPausedBuffer = new ArrayDeque<>(MAX_PAUSED_BUFFER);
+    private boolean mIsPaused;
 
     @Override
     public void onInit() {
@@ -59,6 +65,9 @@ public class ChatController extends BasePlayerController {
         }
 
         ChatReceiver chatReceiver = new ChatReceiverImpl();
+        mChatReceiver = chatReceiver;
+        mPausedBuffer.clear();
+        mIsPaused = getPlayer() != null && !getPlayer().isPlaying();
         getPlayer().setChatReceiver(chatReceiver);
 
         mChatAction = mChatService.openLiveChatObserve(mLiveChatKey)
@@ -66,7 +75,14 @@ public class ChatController extends BasePlayerController {
                         chatItem -> {
                             Log.d(TAG, chatItem.getMessage());
                             if (checkItem(chatItem)) {
-                                chatReceiver.addChatItem(chatItem);
+                                if (mIsPaused) {
+                                    if (mPausedBuffer.size() >= MAX_PAUSED_BUFFER) {
+                                        mPausedBuffer.pollFirst();
+                                    }
+                                    mPausedBuffer.addLast(chatItem);
+                                } else {
+                                    chatReceiver.addChatItem(chatItem);
+                                }
                             }
                         },
                         error -> {
@@ -125,6 +141,21 @@ public class ChatController extends BasePlayerController {
     }
 
     @Override
+    public void onPlay() {
+        mIsPaused = false;
+        if (mChatReceiver != null && !mPausedBuffer.isEmpty()) {
+            while (!mPausedBuffer.isEmpty()) {
+                mChatReceiver.addChatItem(mPausedBuffer.pollFirst());
+            }
+        }
+    }
+
+    @Override
+    public void onPause() {
+        mIsPaused = true;
+    }
+
+    @Override
     public void onEngineReleased() {
         disposeActions();
     }
@@ -135,9 +166,13 @@ public class ChatController extends BasePlayerController {
     }
 
     private void disposeActions() {
+        mPausedBuffer.clear();
+        mChatReceiver = null;
         if (RxHelper.isAnyActionRunning(mChatAction)) {
             RxHelper.disposeActions(mChatAction);
-            getPlayer().setChatReceiver(null);
+            if (getPlayer() != null) {
+                getPlayer().setChatReceiver(null);
+            }
         }
     }
 

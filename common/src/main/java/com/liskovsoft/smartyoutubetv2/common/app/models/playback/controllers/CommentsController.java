@@ -19,6 +19,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.CommentsRece
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.AbstractCommentsReceiver;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
+import com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog;
 import io.reactivex.disposables.Disposable;
 
 public class CommentsController extends BasePlayerController {
@@ -110,7 +111,10 @@ public class CommentsController extends BasePlayerController {
                     }
                 };
 
-                showDialog(nestedReceiver, title);
+                String threadTitle = commentItem.getAuthorName() != null
+                        ? commentItem.getAuthorName() + " • " + (title != null ? title : "")
+                        : title;
+                showDialog(nestedReceiver, threadTitle);
             }
 
             @Override
@@ -180,6 +184,27 @@ public class CommentsController extends BasePlayerController {
         }
 
         appDialogPresenter.appendCommentsCategory(title, UiOptionItem.from(title, receiver));
+        // #6204: Voice-first comment / reply dictation trigger (Android TV IME mic on EditText).
+        appDialogPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.comment_post_voice),
+                opt -> SimpleEditDialog.show(
+                        getContext(),
+                        getContext().getString(R.string.comment_post_voice),
+                        getContext().getString(R.string.comment_post_voice),
+                        "",
+                        draft -> {
+                            if (draft != null && !draft.trim().isEmpty()) {
+                                android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                        getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                                if (cm != null) {
+                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("comment", draft.trim()));
+                                }
+                                MessageHelpers.showLongMessage(getContext(),
+                                        "Comment copied to clipboard (YouTube TV API restricts direct posting)");
+                            }
+                            return true;
+                        }
+                )));
         //appDialogPresenter.enableTransparent(true);
         appDialogPresenter.showDialog();
     }

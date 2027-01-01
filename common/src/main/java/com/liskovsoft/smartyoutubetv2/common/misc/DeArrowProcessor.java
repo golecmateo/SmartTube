@@ -8,6 +8,7 @@ import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.common.prefs.ChannelRulesData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.DeArrowData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.common.DataChangeBase.OnDataChange;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
@@ -22,6 +23,7 @@ public class DeArrowProcessor implements OnDataChange, BrowseProcessor {
     private final OnItemReady mOnItemReady;
     private final MediaItemService mItemService;
     private final DeArrowData mDeArrowData;
+    private final ChannelRulesData mChannelRulesData;
     private boolean mIsReplaceTitlesEnabled;
     private boolean mIsReplaceThumbnailsEnabled;
     private Disposable mResult;
@@ -31,6 +33,7 @@ public class DeArrowProcessor implements OnDataChange, BrowseProcessor {
         ServiceManager service = YouTubeServiceManager.instance();
         mItemService = service.getMediaItemService();
         mDeArrowData = DeArrowData.instance(context);
+        mChannelRulesData = ChannelRulesData.instance(context);
         mDeArrowData.setOnChange(this);
         initData();
     }
@@ -77,7 +80,7 @@ public class DeArrowProcessor implements OnDataChange, BrowseProcessor {
         List<String> result = new ArrayList<>();
 
         for (Video video : videoGroup.getVideos()) {
-            if (video.deArrowProcessed) {
+            if (video.deArrowProcessed || mChannelRulesData.isDeArrowSkipped(video.channelId)) {
                 continue;
             }
             video.deArrowProcessed = true;

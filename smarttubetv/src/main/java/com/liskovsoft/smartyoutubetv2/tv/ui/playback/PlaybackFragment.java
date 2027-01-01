@@ -556,6 +556,13 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         if (mSubtitleManager == null) {
             mSubtitleManager = new SubtitleManager(getView().findViewById(R.id.leanback_subtitles));
+            // #6325: Duck ExoPlayer volume cleanly during [__] censored profanity cues.
+            mSubtitleManager.setProfanityMuteListener(muted -> {
+                if (mExoPlayerController != null) {
+                    float userVol = PlayerData.instance(getContext()).getPlayerVolume();
+                    mExoPlayerController.setVolume(muted ? 0f : userVol);
+                }
+            });
 
             // subs renderer
             if (mPlayer.getTextComponent() != null) {
@@ -1098,6 +1105,13 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     public void setSeekBarSegments(List<SeekBarSegment> segments) {
         if (mPlayerGlue != null) {
             mPlayerGlue.setSeekBarSegments(segments);
+        }
+    }
+
+    @Override
+    public void setSeekBarHeatmap(float[] heatmap) {
+        if (mPlayerGlue != null) {
+            mPlayerGlue.setSeekBarHeatmap(heatmap);
         }
     }
 
@@ -1821,11 +1835,15 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void resetPlayerState() {
         clearPreloadBackdrop();
+        if (mSubtitleManager != null) {
+            mSubtitleManager.resetProfanityMute();
+        }
         mExoPlayerController.resetPlayerState();
         // Hide last frame of the previous video
         showBackgroundColor(R.color.player_background);
         setChatReceiver(null);
         setSeekBarSegments(null);
+        setSeekBarHeatmap(null);
         setSeekPreviewTitle(null);
         // The next video may be seekable before its storyboard metadata arrives.
         if (mPlayerGlue != null && mPlayerGlue.getSeekProvider() instanceof StoryboardSeekDataProvider) {

@@ -10,12 +10,18 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
+import com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.DeArrowData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.FeedHygieneData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.HomeRowComposerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData.ColorScheme;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens;
 import com.liskovsoft.smartyoutubetv2.common.utils.ClickbaitRemover;
+import com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,6 +55,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
 
         appendTopButtonsCategory(settingsPresenter);
+        appendDesignEngineCategory(settingsPresenter);
         appendColorScheme(settingsPresenter);
         if (Build.VERSION.SDK_INT > 19) {
             appendCardTextScrollSpeed(settingsPresenter);
@@ -64,9 +71,62 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
             appendVideoGridScale(settingsPresenter);
         }
         //appendTimeFormatCategory(settingsPresenter);
+        appendFeedHygieneCategory(settingsPresenter);
         appendMiscCategory(settingsPresenter);
 
         settingsPresenter.showDialog(getContext().getString(R.string.dialog_main_ui), mOnFinish);
+    }
+
+    private void appendDesignEngineCategory(AppDialogPresenter settingsPresenter) {
+        CardStyleData styleData = CardStyleData.instance(getContext());
+        HomeRowComposerData homeRows = HomeRowComposerData.instance(getContext());
+
+        // 1. Card Skin (Modern Cardless / Classic Boxed / Compact Dense)
+        List<OptionItem> skins = new ArrayList<>(3);
+        int curSkin = styleData.getSkin();
+        skins.add(UiOptionItem.from(getContext().getString(R.string.card_skin_modern),
+                o -> { styleData.setSkin(CardStyleData.SKIN_MODERN_CARDLESS); mRestartApp = true; },
+                curSkin == CardStyleData.SKIN_MODERN_CARDLESS));
+        skins.add(UiOptionItem.from(getContext().getString(R.string.card_skin_classic),
+                o -> { styleData.setSkin(CardStyleData.SKIN_CLASSIC_BOXED); mRestartApp = true; },
+                curSkin == CardStyleData.SKIN_CLASSIC_BOXED));
+        skins.add(UiOptionItem.from(getContext().getString(R.string.card_skin_compact),
+                o -> { styleData.setSkin(CardStyleData.SKIN_COMPACT_DENSE); mRestartApp = true; },
+                curSkin == CardStyleData.SKIN_COMPACT_DENSE));
+        settingsPresenter.appendRadioCategory(getContext().getString(R.string.card_skin_title), skins);
+
+        // 2. 12-Hue OKLCH Accent Color Palette
+        List<OptionItem> accents = new ArrayList<>(ThemeTokens.ACCENT_NAMES.length);
+        int curAccent = styleData.getAccentIndex();
+        for (int i = 0; i < ThemeTokens.ACCENT_NAMES.length; i++) {
+            final int idx = i;
+            accents.add(UiOptionItem.from(ThemeTokens.ACCENT_NAMES[i],
+                    o -> { styleData.setAccentIndex(idx); mRestartApp = true; },
+                    curAccent == idx));
+        }
+        settingsPresenter.appendRadioCategory(getContext().getString(R.string.accent_color_title), accents);
+
+        // 3. Layout Physics & Custom Home Rows
+        List<OptionItem> homeOptions = new ArrayList<>();
+        homeOptions.add(UiOptionItem.from(getContext().getString(R.string.oled_black_canvas),
+                o -> { styleData.setOledBlackCanvas(o.isSelected()); mRestartApp = true; },
+                styleData.isOledBlackCanvas()));
+        homeOptions.add(UiOptionItem.from(getContext().getString(R.string.fixed_horizon_focus),
+                o -> { styleData.setFixedHorizonFocusEnabled(o.isSelected()); mRestartApp = true; },
+                styleData.isFixedHorizonFocusEnabled()));
+        homeOptions.add(UiOptionItem.from(getContext().getString(R.string.focus_dwell_prewarm),
+                o -> styleData.setFocusDwellPrewarmEnabled(o.isSelected()),
+                styleData.isFocusDwellPrewarmEnabled()));
+        homeOptions.add(UiOptionItem.from(getContext().getString(R.string.custom_home_row_subs),
+                o -> { homeRows.setShowSubscriptionsRow(o.isSelected()); mRestartApp = true; },
+                homeRows.isShowSubscriptionsRow()));
+        homeOptions.add(UiOptionItem.from(getContext().getString(R.string.custom_home_row_history),
+                o -> { homeRows.setShowHistoryRow(o.isSelected()); mRestartApp = true; },
+                homeRows.isShowHistoryRow()));
+        homeOptions.add(UiOptionItem.from(getContext().getString(R.string.custom_home_row_wl),
+                o -> { homeRows.setShowWatchLaterRow(o.isSelected()); mRestartApp = true; },
+                homeRows.isShowWatchLaterRow()));
+        settingsPresenter.appendCheckedCategory(getContext().getString(R.string.custom_home_rows), homeOptions);
     }
 
     private void appendTopButtonsCategory(AppDialogPresenter settingsPresenter) {
@@ -284,6 +344,102 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
                 !mGeneralData.is24HourLocaleEnabled()));
 
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.time_format), options);
+    }
+
+    private void appendFeedHygieneCategory(AppDialogPresenter settingsPresenter) {
+        FeedHygieneData hygiene = FeedHygieneData.instance(getContext());
+        List<OptionItem> options = new ArrayList<>();
+
+        String kwRaw = hygiene.getBlockedKeywordsRaw();
+        String kwLabel = getContext().getString(R.string.feed_hygiene_blocked_keywords)
+                + (kwRaw.isEmpty() ? "" : " (" + kwRaw + ")");
+        options.add(UiOptionItem.from(kwLabel, opt -> SimpleEditDialog.show(
+                getContext(),
+                getContext().getString(R.string.feed_hygiene_blocked_keywords),
+                getContext().getString(R.string.feed_hygiene_blocked_keywords_hint),
+                hygiene.getBlockedKeywordsRaw(),
+                newVal -> {
+                    hygiene.setBlockedKeywordsRaw(newVal);
+                    return true;
+                }
+        )));
+
+        long capMin = hygiene.getBedtimeMaxDurationMs() / 60_000L;
+        String capLabel = getContext().getString(R.string.feed_hygiene_bedtime_filter)
+                + ": " + (capMin > 0 ? (capMin + " min") : getContext().getString(R.string.option_disabled));
+        options.add(UiOptionItem.from(capLabel, opt -> {
+            AppDialogPresenter sub = AppDialogPresenter.instance(getContext());
+            List<OptionItem> caps = new ArrayList<>();
+            long[] mins = {0, 10, 20, 30, 45, 60};
+            for (long m : mins) {
+                String lbl = m == 0 ? getContext().getString(R.string.option_disabled) : (m + " min");
+                caps.add(UiOptionItem.from(lbl, o -> {
+                    hygiene.setBedtimeMaxDurationMs(m * 60_000L);
+                    sub.closeDialog();
+                }, capMin == m));
+            }
+            sub.appendRadioCategory(getContext().getString(R.string.feed_hygiene_bedtime_filter), caps);
+            sub.showDialog(getContext().getString(R.string.feed_hygiene_bedtime_filter));
+        }));
+
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.feed_hygiene_hide_home_mixes),
+                opt -> hygiene.setHideHomeMixesEnabled(opt.isSelected()),
+                hygiene.isHideHomeMixesEnabled()));
+
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.feed_hygiene_playlist_filter),
+                opt -> {
+                    AppDialogPresenter sub = AppDialogPresenter.instance(getContext());
+                    List<OptionItem> filters = new ArrayList<>();
+                    int cur = hygiene.getPlaylistContentFilter();
+                    filters.add(UiOptionItem.from(getContext().getString(R.string.feed_hygiene_filter_all),
+                            o -> { hygiene.setPlaylistContentFilter(FeedHygieneData.PLAYLIST_FILTER_ALL); sub.closeDialog(); },
+                            cur == FeedHygieneData.PLAYLIST_FILTER_ALL));
+                    filters.add(UiOptionItem.from(getContext().getString(R.string.feed_hygiene_filter_videos),
+                            o -> { hygiene.setPlaylistContentFilter(FeedHygieneData.PLAYLIST_FILTER_VIDEOS_ONLY); sub.closeDialog(); },
+                            cur == FeedHygieneData.PLAYLIST_FILTER_VIDEOS_ONLY));
+                    filters.add(UiOptionItem.from(getContext().getString(R.string.feed_hygiene_filter_shorts),
+                            o -> { hygiene.setPlaylistContentFilter(FeedHygieneData.PLAYLIST_FILTER_SHORTS_ONLY); sub.closeDialog(); },
+                            cur == FeedHygieneData.PLAYLIST_FILTER_SHORTS_ONLY));
+                    sub.appendRadioCategory(getContext().getString(R.string.feed_hygiene_playlist_filter), filters);
+                    sub.showDialog(getContext().getString(R.string.feed_hygiene_playlist_filter));
+                }));
+
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.feed_hygiene_wl_sort),
+                opt -> {
+                    AppDialogPresenter sub = AppDialogPresenter.instance(getContext());
+                    List<OptionItem> sorts = new ArrayList<>();
+                    int cur = hygiene.getWatchLaterSortOrder();
+                    sorts.add(UiOptionItem.from(getContext().getString(R.string.feed_hygiene_sort_default),
+                            o -> { hygiene.setWatchLaterSortOrder(FeedHygieneData.WL_SORT_DEFAULT); sub.closeDialog(); },
+                            cur == FeedHygieneData.WL_SORT_DEFAULT));
+                    sorts.add(UiOptionItem.from(getContext().getString(R.string.feed_hygiene_sort_shortest),
+                            o -> { hygiene.setWatchLaterSortOrder(FeedHygieneData.WL_SORT_SHORTEST_FIRST); sub.closeDialog(); },
+                            cur == FeedHygieneData.WL_SORT_SHORTEST_FIRST));
+                    sorts.add(UiOptionItem.from(getContext().getString(R.string.feed_hygiene_sort_longest),
+                            o -> { hygiene.setWatchLaterSortOrder(FeedHygieneData.WL_SORT_LONGEST_FIRST); sub.closeDialog(); },
+                            cur == FeedHygieneData.WL_SORT_LONGEST_FIRST));
+                    sub.appendRadioCategory(getContext().getString(R.string.feed_hygiene_wl_sort), sorts);
+                    sub.showDialog(getContext().getString(R.string.feed_hygiene_wl_sort));
+                }));
+
+        PlayerTweaksData tweaks = PlayerTweaksData.instance(getContext());
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.watch_later_auto_cleanup),
+                opt -> tweaks.setAutoRemoveWatchLaterEnabled(opt.isSelected()),
+                tweaks.isAutoRemoveWatchLaterEnabled()));
+
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.sidebar_collapse_groups),
+                opt -> {
+                    tweaks.setSidebarGroupsCollapsed(opt.isSelected());
+                    BrowsePresenter.instance(getContext()).updateSections();
+                },
+                tweaks.isSidebarGroupsCollapsed()));
+
+        settingsPresenter.appendStringsCategory(getContext().getString(R.string.feed_hygiene), options);
     }
 
     private void appendMiscCategory(AppDialogPresenter settingsPresenter) {

@@ -37,6 +37,7 @@ public interface PlayerUI {
     void setTitle(String title);
     void showProgressBar(boolean show);
     void setSeekBarSegments(List<SeekBarSegment> segments);
+    default void setSeekBarHeatmap(float[] heatmap) {}
     void updateEndingTime();
     void setChatReceiver(ChatReceiver chatReceiver);
 }

@@ -44,6 +44,7 @@ public class VideoStateController extends BasePlayerController {
     @Override
     public void onInit() {
         mSleepTimerStartMs = System.currentTimeMillis();
+        Playlist.instance().restoreFromDiskIfEmpty(getContext());
     }
 
     /**
@@ -746,7 +747,12 @@ public class VideoStateController extends BasePlayerController {
             return;
         }
 
-        if (getMediaServiceData().isContentHidden(MediaServiceData.CONTENT_WATCHED_WATCH_LATER) && video.percentWatched > 95) { // remove fully watched
+        Playlist.instance().saveToDisk(getContext());
+
+        // #5815: Opt-in Watch Later auto-cleanup once video reaches >= 90% watched (or existing 95% hide-watched rule).
+        boolean autoCleanWl = getPlayerTweaksData().isAutoRemoveWatchLaterEnabled()
+                && "WL".equals(video.playlistId) && video.percentWatched >= 90;
+        if (autoCleanWl || (getMediaServiceData().isContentHidden(MediaServiceData.CONTENT_WATCHED_WATCH_LATER) && video.percentWatched > 95)) {
             MediaServiceManager.instance().removeFromWatchLaterPlaylist(video);
         }
 

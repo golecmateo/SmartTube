@@ -20,6 +20,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
@@ -87,6 +88,13 @@ public final class SeekBar extends View {
     private int mActiveBarHeight;
     private final List<SeekBarRectangle> mSeekBarRectangles = new ArrayList<>();
 
+    // #3920: Cached "Most Replayed" heatmap wave (400 B float[100], 1 Path rebuilt only on size/data change).
+    private float[] mHeatmap;
+    private final Path mHeatmapPath = new Path();
+    private final Paint mHeatmapFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mHeatmapStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private boolean mHeatmapPathReady;
+
     private AccessibilitySeekListener mAccessibilitySeekListener;
 
     public SeekBar(Context context, AttributeSet attrs) {
@@ -102,6 +110,11 @@ public final class SeekBar extends View {
                 R.dimen.lb_playback_transport_progressbar_active_bar_height);
         mActiveRadius = context.getResources().getDimensionPixelSize(
                 R.dimen.lb_playback_transport_progressbar_active_radius);
+        mHeatmapFillPaint.setStyle(Paint.Style.FILL);
+        mHeatmapFillPaint.setColor(0x48FFFFFF);
+        mHeatmapStrokePaint.setStyle(Paint.Style.STROKE);
+        mHeatmapStrokePaint.setStrokeWidth(Math.max(1f, context.getResources().getDisplayMetrics().density));
+        mHeatmapStrokePaint.setColor(0x88FFFFFF);
     }
 
     /**
@@ -145,6 +158,10 @@ public final class SeekBar extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        if (mHeatmapPathReady) {
+            canvas.drawPath(mHeatmapPath, mHeatmapFillPaint);
+            canvas.drawPath(mHeatmapPath, mHeatmapStrokePaint);
+        }
         final int radius = isFocused() ? mActiveRadius : mBarHeight / 2;
         canvas.drawRoundRect(mBackgroundRect, radius, radius, mBackgroundPaint);
         if (mSecondProgressRect.right > mSecondProgressRect.left) {
@@ -261,7 +278,55 @@ public final class SeekBar extends View {
             seekBarRectangle.rect.set(seekBarRectangle.rect.left, verticalPadding, seekBarRectangle.rect.right, height - verticalPadding);
         }
 
+        rebuildHeatmapPath();
         invalidate();
+    }
+
+    public void setHeatmap(float[] heatmap) {
+        mHeatmap = (heatmap != null && heatmap.length >= 2) ? heatmap : null;
+        rebuildHeatmapPath();
+        invalidate();
+    }
+
+    private void rebuildHeatmapPath() {
+        mHeatmapPath.reset();
+        mHeatmapPathReady = false;
+        if (mHeatmap == null || mHeatmap.length < 2) {
+            return;
+        }
+        final int width = getWidth();
+        final int height = getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        final float left = mBackgroundRect.left;
+        final float right = mBackgroundRect.right;
+        final float span = right - left;
+        final float baseY = mBackgroundRect.top;
+        final float maxWaveHeight = Math.max(4f, baseY - 1f);
+        if (span <= 0f || maxWaveHeight <= 2f) {
+            return;
+        }
+
+        final int n = mHeatmap.length;
+        final float step = span / (n - 1);
+        mHeatmapPath.moveTo(left, baseY);
+        float prevX = left;
+        float prevY = baseY - (mHeatmap[0] * maxWaveHeight);
+        mHeatmapPath.lineTo(prevX, prevY);
+        for (int i = 1; i < n; i++) {
+            float curX = left + (i * step);
+            float curY = baseY - (mHeatmap[i] * maxWaveHeight);
+            float midX = (prevX + curX) * 0.5f;
+            float midY = (prevY + curY) * 0.5f;
+            mHeatmapPath.quadTo(prevX, prevY, midX, midY);
+            prevX = curX;
+            prevY = curY;
+        }
+        mHeatmapPath.lineTo(right, prevY);
+        mHeatmapPath.lineTo(right, baseY);
+        mHeatmapPath.close();
+        mHeatmapPathReady = true;
     }
 
     @Override

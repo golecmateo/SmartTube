@@ -36,6 +36,7 @@ import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.track.SubtitleTrack;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.ScreensaverManager;
+import com.liskovsoft.smartyoutubetv2.common.prefs.ChannelRulesData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SearchData;
 import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
@@ -183,6 +184,7 @@ public class PlayerUIController extends BasePlayerController {
             getPlayerData().setFormat(format);
             getPlayer().setButtonState(R.id.lb_control_closed_captioning, !FormatItem.SUBTITLE_NONE.equals(matchedFormat) && !enabled ? PlayerUI.BUTTON_ON : PlayerUI.BUTTON_OFF);
             enableSubtitleForChannel(!enabled);
+            rememberChannelSubtitleIfEnabled(format);
         } else {
             // Match not found
             onSubtitleLongClicked();
@@ -211,6 +213,7 @@ public class PlayerUIController extends BasePlayerController {
                             option -> {
                                 FormatItem format = UiOptionItem.toFormat(option);
                                 enableSubtitleForChannel(!format.isDefault());
+                                rememberChannelSubtitleIfEnabled(format);
                                 getPlayer().setFormat(format);
                                 getPlayerData().setFormat(format);
                             },
@@ -244,6 +247,7 @@ public class PlayerUIController extends BasePlayerController {
                             option -> {
                                 FormatItem format = UiOptionItem.toFormat(option);
                                 enableSubtitleForChannel(!format.isDefault());
+                                rememberChannelSubtitleIfEnabled(format);
                                 getPlayer().setFormat(format);
                                 getPlayerData().setFormat(format);
                             },
@@ -318,6 +322,7 @@ public class PlayerUIController extends BasePlayerController {
 
         getPlayer().updateEndingTime();
         applySoundOffButtonState();
+        applyChannelRules(getChannelId());
     }
 
     @Override
@@ -395,6 +400,9 @@ public class PlayerUIController extends BasePlayerController {
         }
 
         mIsMetadataLoaded = true;
+        if (metadata != null && metadata.getChannelId() != null) {
+            applyChannelRules(metadata.getChannelId());
+        }
         if (getPlayerData().getSeekPreviewMode() != PlayerData.SEEK_PREVIEW_NONE) {
             getPlayer().loadStoryboard();
         }
@@ -1056,6 +1064,50 @@ public class PlayerUIController extends BasePlayerController {
             getPlayerData().enableSubtitlesPerChannel(channelId);
         } else {
             getPlayerData().disableSubtitlesPerChannel(channelId);
+        }
+    }
+
+    private void rememberChannelSubtitleIfEnabled(FormatItem format) {
+        String channelId = getChannelId();
+        if (channelId == null || format == null) {
+            return;
+        }
+        ChannelRulesData rules = ChannelRulesData.instance(getContext());
+        if (rules.isRememberSubtitlesEnabled(channelId)) {
+            rules.setSubtitleLanguage(channelId, format.isDefault() ? ChannelRulesData.SUB_OFF : format.getLanguage());
+        }
+    }
+
+    private void applyChannelRules(String channelId) {
+        if (getPlayer() == null || channelId == null || channelId.isEmpty()) {
+            return;
+        }
+        ChannelRulesData rules = ChannelRulesData.instance(getContext());
+
+        // #6531: Original Audio Lock (anti-AI-dub).
+        if (rules.isOriginalAudioLocked(channelId)) {
+            FormatItem curAudio = getPlayer().getAudioFormat();
+            String curLang = curAudio != null && curAudio.getLanguage() != null ? curAudio.getLanguage().toLowerCase() : "";
+            boolean curLooksDubbed = curLang.contains("dub") || (!curLang.isEmpty() && !curLang.contains("original"));
+            if (curLooksDubbed) {
+                FormatItem origAudio = ChannelRulesData.pickOriginalAudioFormat(getPlayer().getAudioFormats());
+                if (origAudio != null && !origAudio.equals(curAudio)) {
+                    getPlayer().setFormat(origAudio);
+                }
+            }
+        }
+
+        // #6680: Per-Channel Subtitle Memory (manual-first -> auto fallback).
+        if (rules.isRememberSubtitlesEnabled(channelId)) {
+            String prefSub = rules.getSubtitleLanguage(channelId);
+            if (prefSub != null && !prefSub.isEmpty()) {
+                FormatItem subFormat = ChannelRulesData.pickSubtitleForLanguage(getPlayer().getSubtitleFormats(), prefSub);
+                if (subFormat != null && !subFormat.equals(getPlayer().getSubtitleFormat())) {
+                    getPlayer().setFormat(subFormat);
+                    getPlayer().setButtonState(R.id.lb_control_closed_captioning,
+                            subFormat.isDefault() ? PlayerUI.BUTTON_OFF : PlayerUI.BUTTON_ON);
+                }
+            }
         }
     }
 

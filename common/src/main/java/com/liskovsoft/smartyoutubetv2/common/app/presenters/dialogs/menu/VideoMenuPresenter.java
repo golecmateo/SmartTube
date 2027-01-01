@@ -32,6 +32,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.StreamReminderService;
 import com.liskovsoft.smartyoutubetv2.common.prefs.BlockedChannelData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.ChannelRulesData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
@@ -192,6 +193,8 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             }
         }
 
+        appendChannelRulesButton();
+
         if (!mDialogPresenter.isEmpty()) {
             String title = mVideo != null ? mVideo.getTitle() : null;
             // No need to add author because: 1) This could be a channel card. 2) This info isn't so important.
@@ -213,10 +216,72 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             }
         }
 
+        appendChannelRulesButton();
+
         if (!mDialogPresenter.isEmpty()) {
             String title = mVideo != null ? mVideo.getTitle() : null;
             mDialogPresenter.showDialog(title);
         }
+    }
+
+    private void appendChannelRulesButton() {
+        if (mVideo == null || (!mVideo.hasVideo() && !mVideo.hasChannel())) {
+            return;
+        }
+        mDialogPresenter.appendSingleButton(
+                UiOptionItem.from(getContext().getString(R.string.channel_rules), optionItem -> {
+                    if (mVideo.channelId != null && !mVideo.channelId.isEmpty()) {
+                        showChannelRulesDialog(mVideo.channelId, mVideo.getAuthor());
+                    } else {
+                        MessageHelpers.showMessage(getContext(), R.string.wait_data_loading);
+                        mServiceManager.loadMetadata(mVideo, metadata -> {
+                            if (metadata != null && metadata.getChannelId() != null) {
+                                mVideo.channelId = metadata.getChannelId();
+                                showChannelRulesDialog(metadata.getChannelId(), metadata.getAuthor());
+                            }
+                        });
+                    }
+                })
+        );
+    }
+
+    private void showChannelRulesDialog(String channelId, String channelTitle) {
+        if (getContext() == null || channelId == null || channelId.isEmpty()) {
+            return;
+        }
+        ChannelRulesData rules = ChannelRulesData.instance(getContext());
+        AppDialogPresenter dialog = AppDialogPresenter.instance(getContext());
+        java.util.List<OptionItem> options = new java.util.ArrayList<>(4);
+
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.channel_rule_original_audio),
+                opt -> rules.setOriginalAudioLocked(channelId, opt.isSelected()),
+                rules.isOriginalAudioLocked(channelId)));
+
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.channel_rule_sponsorblock_whitelist),
+                opt -> rules.setSponsorBlockWhitelisted(channelId, opt.isSelected()),
+                rules.isSponsorBlockWhitelisted(channelId)));
+
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.channel_rule_dearrow_skip),
+                opt -> rules.setDeArrowSkipped(channelId, opt.isSelected()),
+                rules.isDeArrowSkipped(channelId)));
+
+        String savedSub = rules.getSubtitleLanguage(channelId);
+        String subLabel = savedSub != null
+                ? getContext().getString(R.string.channel_rule_remember_subs) + " (" + savedSub + ")"
+                : getContext().getString(R.string.channel_rule_remember_subs);
+        options.add(UiOptionItem.from(
+                subLabel,
+                opt -> rules.setRememberSubtitlesEnabled(channelId, opt.isSelected()),
+                rules.isRememberSubtitlesEnabled(channelId)));
+
+        String header = channelTitle != null && !channelTitle.isEmpty()
+                ? getContext().getString(R.string.channel_rules) + ": " + channelTitle
+                : getContext().getString(R.string.channel_rules);
+        dialog.appendCheckedCategory(header, options);
+        dialog.showDialog(header);
     }
 
     private void appendAddToWatchLaterButton() {

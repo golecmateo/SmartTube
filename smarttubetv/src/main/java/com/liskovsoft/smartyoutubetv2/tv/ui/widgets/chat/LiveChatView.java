@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.widgets.chat;
 
+import android.app.ActivityManager;
 import android.content.Context;
+import android.os.Build;
 import android.util.AttributeSet;
 import android.view.Gravity;
 import android.view.View;
@@ -10,6 +12,7 @@ import androidx.annotation.Nullable;
 import com.bumptech.glide.Glide;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
+import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 import com.stfalcon.chatkit.messages.MessagesListAdapter;
 
@@ -58,13 +61,16 @@ public class LiveChatView extends com.stfalcon.chatkit.messages.MessagesList {
         setVisibility(View.VISIBLE);
 
         if (mAdapter == null) {
-            mAdapter = new MessagesListAdapter<>(SENDER_ID, (imageView, url, payload) ->
+            // #5852 / #4702: Bounded 60-item ring; skip Glide avatar loads on low-RAM TVs (text-only authors).
+            ActivityManager am = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
+            boolean lowRam = am != null && Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice();
+            mAdapter = new MessagesListAdapter<>(SENDER_ID, lowRam ? null : (imageView, url, payload) ->
                     Glide.with(getContext())
                             .load(url)
                             .apply(ViewUtil.glideOptions())
                             .circleCrop() // resize image
                             .into(imageView));
-            mAdapter.setMaxItemsCount(20);
+            mAdapter.setMaxItemsCount(60);
             setAdapter(mAdapter);
         }
 
