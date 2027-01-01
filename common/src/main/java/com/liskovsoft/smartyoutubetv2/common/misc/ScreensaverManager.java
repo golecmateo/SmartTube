@@ -260,7 +260,12 @@ public class ScreensaverManager {
         //dimContainer.setBackgroundResource(mMode == MODE_SCREENSAVER ? screensaverColorResId : screenOffColorResId);
         dimContainer.setVisibility(show ? View.VISIBLE : View.GONE);
 
+        boolean wasScreenOff = mIsScreenOff;
         mIsScreenOff = mMode == MODE_SCREEN_OFF && getTweaksData().getScreenOffDimmingPercents() == 100 && show;
+
+        if (mIsScreenOff != wasScreenOff) {
+            setPlaybackVideoEnabled(!mIsScreenOff);
+        }
 
         if (mIsScreenOff) {
             hidePlayerOverlay();
@@ -353,7 +358,21 @@ public class ScreensaverManager {
             dimContainer.setVisibility(View.GONE);
         }
 
-        mIsScreenOff = false;
+        if (mIsScreenOff) {
+            mIsScreenOff = false;
+            setPlaybackVideoEnabled(true);
+        }
+    }
+
+    private void setPlaybackVideoEnabled(boolean enabled) {
+        Activity activity = mActivity.get();
+        if (activity == null) {
+            return;
+        }
+        PlaybackView playbackView = PlaybackPresenter.instance(activity).getView();
+        if (playbackView != null) {
+            playbackView.setVideoEnabled(enabled);
+        }
     }
 
     private void enableSystemScreensaver() {

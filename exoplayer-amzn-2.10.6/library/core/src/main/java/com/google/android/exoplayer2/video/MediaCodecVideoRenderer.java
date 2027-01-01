@@ -140,6 +140,8 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   private long outputStreamOffsetUs;
   private int pendingOutputStreamOffsetCount;
   private @Nullable VideoFrameMetadataListener frameMetadataListener;
+  private long nextWorkDelayMs = 10L;
+  private float currentSurfaceFrameRate;
 
   private final Logger log = new Logger(Logger.Module.Video, TAG);
   /**
@@ -495,6 +497,11 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     }
   }
 
+  @Override
+  public long getNextWorkDelayMs() {
+    return nextWorkDelayMs;
+  }
+
   private void setSurface(Surface surface) throws ExoPlaybackException {
     if (surface == null) {
       // Use a dummy surface if possible.
@@ -510,7 +517,10 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     }
     // We only need to update the codec if the surface has changed.
     if (this.surface != surface) {
+      clearSurfaceFrameRateV30(this.surface);
       this.surface = surface;
+      currentSurfaceFrameRate = 0f;
+      nextWorkDelayMs = 10L;
       @State int state = getState();
       MediaCodec codec = getCodec();
       if (codec != null) {
@@ -781,10 +791,15 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     if (Util.SDK_INT >= 21) {
       // Let the underlying framework time the release.
       if (earlyUs < 50000) {
+        updateSurfaceFrameRateV30(format.frameRate);
         notifyFrameMetadataListener(presentationTimeUs, adjustedReleaseTimeNs, format);
         renderOutputBufferV21(codec, bufferIndex, presentationTimeUs, adjustedReleaseTimeNs);
+        nextWorkDelayMs = (format.frameRate > 0f && format.frameRate <= 31f) ? 16L : 10L;
         return true;
       }
+      // Frame-deadline adaptive sleep: avoid waking ExoPlayerImplInternal every 10ms while waiting
+      // for a frame that is still >= 50ms away.
+      nextWorkDelayMs = Math.max(10L, Math.min((earlyUs - 35_000L) / 1_000L, 40L));
     } else {
       // We need to time the release ourselves.
       if (earlyUs < 30000) {
@@ -807,6 +822,34 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
 
     // We're either not playing, or it's not time to render the frame yet.
     return false;
+  }
+
+  @TargetApi(30)
+  private void updateSurfaceFrameRateV30(float frameRate) {
+    if (Util.SDK_INT < 30 || surface == null || surface == dummySurface || frameRate <= 0f) {
+      return;
+    }
+    if (Math.abs(currentSurfaceFrameRate - frameRate) < 0.01f) {
+      return;
+    }
+    try {
+      surface.setFrameRate(frameRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+      currentSurfaceFrameRate = frameRate;
+    } catch (Throwable ignored) {
+      // Some vendor surfaces may reject setFrameRate; ignore gracefully.
+    }
+  }
+
+  @TargetApi(30)
+  private void clearSurfaceFrameRateV30(@Nullable Surface oldSurface) {
+    if (Util.SDK_INT < 30 || oldSurface == null || oldSurface == dummySurface || currentSurfaceFrameRate == 0f) {
+      return;
+    }
+    try {
+      oldSurface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+    } catch (Throwable ignored) {
+      // Surface may already be released.
+    }
   }
 
   private void processOutputFormat(MediaCodec codec, int width, int height) {

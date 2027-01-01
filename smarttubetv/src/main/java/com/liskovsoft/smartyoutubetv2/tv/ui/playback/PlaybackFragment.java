@@ -220,6 +220,12 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         if (Util.SDK_INT > 23) {
             maybeReleasePlayer();
         }
+
+        // Zero-video-pipe background audio: if player stays alive for background audio (not PIP),
+        // disable the video renderer so ExoPlayer stops downloading and decoding video frames.
+        if (mExoPlayerController != null && isEngineBlocked() && !isInPIPMode()) {
+            mExoPlayerController.setVideoEnabled(false);
+        }
     }
 
     @Override
@@ -228,6 +234,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         if ((Util.SDK_INT <= 23 || mPlayer == null)) {
             initializePlayer();
+        }
+
+        if (mExoPlayerController != null && !Utils.isScreenOff(getActivity())) {
+            mExoPlayerController.setVideoEnabled(true);
         }
 
         // NOTE: don't move this into another place! Multiple components rely on it.
@@ -478,6 +488,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     private void createPlayer() {
+        // #3814: Ensure any previous async MediaCodec teardown finishes before opening a new codec.
+        ExoPlayerController.awaitPendingRelease();
         // Use default or pass your bandwidthMeter here: bandwidthMeter = new DefaultBandwidthMeter.Builder(getContext()).build()
         DefaultTrackSelector trackSelector = new RestoreTrackSelector(new AdaptiveTrackSelection.Factory());
         mExoPlayerController.setTrackSelector(trackSelector);
@@ -1182,6 +1194,13 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void setVideoGravity(int gravity) {
         setGravity(gravity);
+    }
+
+    @Override
+    public void setVideoEnabled(boolean enabled) {
+        if (mExoPlayerController != null) {
+            mExoPlayerController.setVideoEnabled(enabled);
+        }
     }
 
     @Override

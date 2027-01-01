@@ -313,6 +313,13 @@ public class PlayerUIController extends BasePlayerController {
     }
 
     @Override
+    public void onPlayEnd() {
+        // #6114: Unconditionally re-enable window screensaver (clear FLAG_KEEP_SCREEN_ON) when
+        // playback reaches STATE_ENDED so Android TV does not stay awake overnight.
+        Utils.enableScreensaver(getActivity(), true);
+    }
+
+    @Override
     public void onViewResumed() {
         if (getPlayer() == null) {
             return;

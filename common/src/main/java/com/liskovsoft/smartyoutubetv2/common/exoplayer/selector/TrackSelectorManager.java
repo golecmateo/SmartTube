@@ -286,9 +286,24 @@ public class TrackSelectorManager implements TrackSelectorCallback {
         //}
     }
 
-    private void enableAutoSelection(int rendererIndex) {
+    public void enableAutoSelection(int rendererIndex) {
         mRenderers[rendererIndex].isDisabled = false;
         mRenderers[rendererIndex].selectedTrack = null;
+    }
+
+    /**
+     * Enables or disables a renderer (e.g. disabling VIDEO during audio-only / screen-off playback
+     * so ExoPlayer stops fetching and decoding video segments without interrupting audio).
+     */
+    public void setRendererDisabled(int rendererIndex, boolean disabled) {
+        if (mTrackSelector == null) {
+            return;
+        }
+        Parameters params = mTrackSelector.getParameters();
+        if (params != null && params.getRendererDisabled(rendererIndex) == disabled) {
+            return;
+        }
+        mTrackSelector.setParameters(mTrackSelector.buildUponParameters().setRendererDisabled(rendererIndex, disabled));
     }
 
     public Set<MediaTrack> getVideoTracks() {
@@ -812,11 +827,21 @@ public class TrackSelectorManager implements TrackSelectorCallback {
     }
 
     private boolean isTrackUnique(MediaTrack mediaTrack) {
+        Format format = mediaTrack.format;
+
         if (!mIsMergedSource) {
+            // #6030: Deduplicate identical audio tracks in SABR/DASH manifests by (itag/id, lang, mime, channels, bitrate)
+            // so retry loops do not waste cycles switching across identical duplicate entries.
+            if (mediaTrack instanceof AudioTrack && format != null) {
+                String audioKey = "aud|" + format.id + "|" + format.language + "|" + format.sampleMimeType + "|" + format.channelCount;
+                Integer existingBitrate = mBlacklist.get(audioKey);
+                if (existingBitrate != null && existingBitrate == format.bitrate) {
+                    return false;
+                }
+                mBlacklist.put(audioKey, format.bitrate);
+            }
             return true;
         }
-
-        Format format = mediaTrack.format;
 
         // Remove hls un-complete formats altogether
         if (format.codecs == null || format.codecs.isEmpty() || format.bitrate <= 0) {

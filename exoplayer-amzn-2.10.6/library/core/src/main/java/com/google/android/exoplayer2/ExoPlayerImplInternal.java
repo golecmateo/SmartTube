@@ -615,8 +615,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
       }
     }
 
-    if ((playWhenReady && playbackInfo.playbackState == Player.STATE_READY)
-        || playbackInfo.playbackState == Player.STATE_BUFFERING) {
+    if (playWhenReady && playbackInfo.playbackState == Player.STATE_READY) {
+      // Frame-deadline adaptive sleep: avoid blind 100Hz polling when renderers have headroom.
+      long nextWorkDelayMs = 40L;
+      for (Renderer renderer : enabledRenderers) {
+        long hint = (renderer instanceof BaseRenderer)
+            ? ((BaseRenderer) renderer).getNextWorkDelayMs()
+            : RENDERING_INTERVAL_MS;
+        if (hint < nextWorkDelayMs) {
+          nextWorkDelayMs = hint;
+        }
+      }
+      if (nextWorkDelayMs < RENDERING_INTERVAL_MS) {
+        nextWorkDelayMs = RENDERING_INTERVAL_MS;
+      }
+      scheduleNextWork(operationStartTimeMs, nextWorkDelayMs);
+    } else if (playbackInfo.playbackState == Player.STATE_BUFFERING) {
       scheduleNextWork(operationStartTimeMs, RENDERING_INTERVAL_MS);
     } else if (enabledRenderers.length != 0 && playbackInfo.playbackState != Player.STATE_ENDED) {
       scheduleNextWork(operationStartTimeMs, IDLE_INTERVAL_MS);

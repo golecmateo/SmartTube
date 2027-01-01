@@ -69,6 +69,14 @@ public abstract class BaseRenderer implements Renderer, RendererCapabilities {
     return null;
   }
 
+  /**
+   * Hint for {@link ExoPlayerImplInternal} specifying how long (in ms) the playback loop may sleep
+   * before invoking {@link #render} again during steady {@link Player#STATE_READY} playback.
+   */
+  public long getNextWorkDelayMs() {
+    return 10L;
+  }
+
   @Override
   public final int getState() {
     return state;

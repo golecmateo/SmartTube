@@ -394,6 +394,13 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
    * @param mimeType The type of input media.
    * @return Whether passthrough playback is supported.
    */
+  @Override
+  public long getNextWorkDelayMs() {
+    // AudioTrack buffers ~250-580ms of PCM; avoid pinning ExoPlayerImplInternal to 100Hz polling
+    // while audio playback is healthy and let the video frame deadline drive the wakeup cadence.
+    return isReady() && !isEnded() ? 35L : 10L;
+  }
+
   protected boolean allowPassthrough(int channelCount, String mimeType) {
     return getPassthroughEncoding(channelCount, mimeType) != C.ENCODING_INVALID;
   }

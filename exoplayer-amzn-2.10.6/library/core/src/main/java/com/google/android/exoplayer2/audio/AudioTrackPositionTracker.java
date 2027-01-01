@@ -444,12 +444,18 @@ import java.lang.reflect.Method;
   }
 
   private void maybeSampleSyncParams() {
+    long systemTimeUs = System.nanoTime() / 1000;
+    // Throttle AudioTrack.getPlaybackHeadPosition() Binder/JNI polling (100Hz -> 20Hz) once synced.
+    if (playheadOffsetCount > 0
+        && !needsPassthroughWorkarounds
+        && systemTimeUs - lastPlayheadSampleTimeUs < 50_000L) {
+      return;
+    }
     long playbackPositionUs = getPlaybackHeadPositionUs();
     if (playbackPositionUs == 0) {
       // The AudioTrack hasn't output anything yet.
       return;
     }
-    long systemTimeUs = System.nanoTime() / 1000;
     if (systemTimeUs - lastPlayheadSampleTimeUs >= MIN_PLAYHEAD_OFFSET_SAMPLE_INTERVAL_US) {
       // Take a new sample and update the smoothed offset between the system clock and the playhead.
       playheadOffsets[nextPlayheadOffsetIndex] = playbackPositionUs - systemTimeUs;

@@ -47,9 +47,19 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public class ExoPlayerController implements Player.EventListener, LiveStateProvider {
     private static final String TAG = ExoPlayerController.class.getSimpleName();
+    private static final ExecutorService sTeardownExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "exo-teardown");
+        t.setPriority(Thread.NORM_PRIORITY - 1);
+        return t;
+    });
+    private static volatile CountDownLatch sPendingRelease;
     private final Context mContext;
     private final ExoMediaSourceFactory mMediaSourceFactory;
     private final TrackSelectorManager mTrackSelectorManager;
@@ -600,22 +610,61 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
         return false;
     }
 
+    public void setVideoEnabled(boolean enabled) {
+        if (mTrackSelectorManager != null) {
+            mTrackSelectorManager.setRendererDisabled(TrackSelectorManager.RENDERER_INDEX_VIDEO, !enabled);
+        }
+    }
+
+    /**
+     * Waits briefly for any in-flight async MediaCodec teardown to finish before allocating a new
+     * hardware decoder, ensuring two MediaCodec instances never collide in CMA RAM on low-RAM TVs.
+     */
+    public static void awaitPendingRelease() {
+        CountDownLatch latch = sPendingRelease;
+        if (latch != null) {
+            try {
+                latch.await(1_500, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     private void releasePlayer() {
         mSabrManifest = null;
 
-        if (mPlayer == null) {
+        SimpleExoPlayer playerToRelease = mPlayer;
+        mPlayer = null;
+        if (playerToRelease == null) {
             return;
         }
 
+        // #3814: Mute and detach Surface synchronously on main thread (<1ms), then offload blocking
+        // MediaCodec/AudioTrack teardown to a single serialized worker so Back-to-Browse is instant.
         try {
-            mPlayer.removeListener(this);
-            mPlayer.stop(true); // Cause input lags due to high cpu load?
-            mPlayer.clearVideoSurface();
-            mPlayer.release();
-        } catch (ArrayIndexOutOfBoundsException e) { // thrown on stop()
-            e.printStackTrace();
-        } finally {
-            mPlayer = null;
+            playerToRelease.removeListener(this);
+            playerToRelease.setPlayWhenReady(false);
+            playerToRelease.setVolume(0f);
+            playerToRelease.clearVideoSurface();
+        } catch (Throwable ignored) {
+            // Proceed to async release
         }
+
+        CountDownLatch latch = new CountDownLatch(1);
+        sPendingRelease = latch;
+        sTeardownExecutor.execute(() -> {
+            try {
+                playerToRelease.stop(true);
+                playerToRelease.release();
+            } catch (Throwable e) {
+                Log.w(TAG, "Async ExoPlayer release warning: %s", e.getMessage());
+            } finally {
+                latch.countDown();
+                if (sPendingRelease == latch) {
+                    sPendingRelease = null;
+                }
+            }
+        });
     }
 }

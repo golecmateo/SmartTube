@@ -77,6 +77,15 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     }
 
     @Override
+    public void onViewPaused() {
+        // #6242: Stop idle Lounge long-poll when backgrounded with no active cast session so
+        // SmartTube does not hold open sockets or wake the TV overnight.
+        if (!mConnected && (getPlayer() == null || !getPlayer().isPlaying())) {
+            stopListening();
+        }
+    }
+
+    @Override
     public void onVideoLoaded(Video item) {
         if (getPlayer() == null) {
             return;
