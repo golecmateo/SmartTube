@@ -511,7 +511,9 @@ public class SampleQueue implements TrackOutput {
     }
     while (absolutePosition >= firstAllocationNode.endPosition) {
       allocator.release(firstAllocationNode.allocation);
+      AllocationNode discarded = firstAllocationNode;
       firstAllocationNode = firstAllocationNode.clear();
+      recycleAllocationNode(discarded);
     }
     // If we discarded the node referenced by readAllocationNode then we need to advance it to the
     // first remaining node.
@@ -605,6 +607,12 @@ public class SampleQueue implements TrackOutput {
 
   // Private methods.
 
+  // 16-slot intrusive AllocationNode free-list eliminates steady-state per-slab node allocations.
+  private static final int MAX_FREE_ALLOCATION_NODES = 16;
+  private final Object freeNodeLock = new Object();
+  @Nullable private AllocationNode freeNodeHead;
+  private int freeNodeCount;
+
   /**
    * Clears allocation nodes starting from {@code fromNode}.
    *
@@ -623,9 +631,39 @@ public class SampleQueue implements TrackOutput {
     AllocationNode currentNode = fromNode;
     for (int i = 0; i < allocationsToRelease.length; i++) {
       allocationsToRelease[i] = currentNode.allocation;
+      AllocationNode cleared = currentNode;
       currentNode = currentNode.clear();
+      recycleAllocationNode(cleared);
     }
     allocator.release(allocationsToRelease);
+  }
+
+  private AllocationNode obtainAllocationNode(long startPosition, int allocationLength) {
+    synchronized (freeNodeLock) {
+      AllocationNode node = freeNodeHead;
+      if (node != null) {
+        freeNodeHead = node.next;
+        freeNodeCount--;
+        node.reset(startPosition, allocationLength);
+        return node;
+      }
+    }
+    return new AllocationNode(startPosition, allocationLength);
+  }
+
+  private void recycleAllocationNode(AllocationNode node) {
+    if (node == null) {
+      return;
+    }
+    synchronized (freeNodeLock) {
+      if (freeNodeCount < MAX_FREE_ALLOCATION_NODES) {
+        node.allocation = null;
+        node.wasInitialized = false;
+        node.next = freeNodeHead;
+        freeNodeHead = node;
+        freeNodeCount++;
+      }
+    }
   }
 
   /**
@@ -639,7 +677,7 @@ public class SampleQueue implements TrackOutput {
   private int preAppend(int length) {
     if (!writeAllocationNode.wasInitialized) {
       writeAllocationNode.initialize(allocator.allocate(),
-          new AllocationNode(writeAllocationNode.endPosition, allocationLength));
+          obtainAllocationNode(writeAllocationNode.endPosition, allocationLength));
     }
     return Math.min(length, (int) (writeAllocationNode.endPosition - totalBytesWritten));
   }
@@ -681,11 +719,11 @@ public class SampleQueue implements TrackOutput {
     /**
      * The absolute position of the start of the data (inclusive).
      */
-    public final long startPosition;
+    public long startPosition;
     /**
      * The absolute position of the end of the data (exclusive).
      */
-    public final long endPosition;
+    public long endPosition;
     /**
      * Whether the node has been initialized. Remains true after {@link #clear()}.
      */
@@ -708,6 +746,14 @@ public class SampleQueue implements TrackOutput {
     public AllocationNode(long startPosition, int allocationLength) {
       this.startPosition = startPosition;
       this.endPosition = startPosition + allocationLength;
+    }
+
+    public void reset(long startPosition, int allocationLength) {
+      this.startPosition = startPosition;
+      this.endPosition = startPosition + allocationLength;
+      this.wasInitialized = false;
+      this.allocation = null;
+      this.next = null;
     }
 
     /**

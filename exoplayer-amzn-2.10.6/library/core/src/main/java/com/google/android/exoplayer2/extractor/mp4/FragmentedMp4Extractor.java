@@ -914,7 +914,8 @@ public class FragmentedMp4Extractor implements Extractor {
     tfdt.setPosition(Atom.HEADER_SIZE);
     int fullAtom = tfdt.readInt();
     int version = Atom.parseFullAtomVersion(fullAtom);
-    return version == 1 ? tfdt.readUnsignedLongToLong() : tfdt.readUnsignedInt();
+    // Backport Media3 #3412: allow valid ISO 14496-12 signed 64-bit negative AAC preroll tfdt.
+    return version == 1 ? tfdt.readLong() : tfdt.readUnsignedInt();
   }
 
   /**

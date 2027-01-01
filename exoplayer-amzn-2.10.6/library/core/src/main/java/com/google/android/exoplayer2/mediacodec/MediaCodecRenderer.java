@@ -676,6 +676,9 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     // We have a format.
     maybeInitCodec();
     if (codec != null) {
+      if (shouldSkipRenderPass()) {
+        return;
+      }
       long drainStartTimeMs = SystemClock.elapsedRealtime();
       TraceUtil.beginSection("drainAndFeed");
       try {
@@ -1410,6 +1413,10 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
 
   protected int readInputBuffer(FormatHolder formatHolder, DecoderInputBuffer buffer) {
     return readSource(formatHolder, buffer, false);
+  }
+
+  protected boolean shouldSkipRenderPass() {
+    return false;
   }
 
   protected boolean shouldSkipFeedInputBuffer() {

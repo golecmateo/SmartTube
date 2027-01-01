@@ -173,6 +173,9 @@ public class AnalyticsCollector
 
   @Override
   public final void onMetadata(Metadata metadata) {
+    if (listeners.isEmpty()) {
+      return;
+    }
     EventTime eventTime = generatePlayingMediaPeriodEventTime();
     for (AnalyticsListener listener : listeners) {
       listener.onMetadata(eventTime, metadata);
@@ -183,6 +186,9 @@ public class AnalyticsCollector
 
   @Override
   public final void onAudioEnabled(DecoderCounters counters) {
+    if (listeners.isEmpty()) {
+      return;
+    }
     // The renderers are only enabled after we changed the playing media period.
     EventTime eventTime = generatePlayingMediaPeriodEventTime();
     for (AnalyticsListener listener : listeners) {
@@ -193,6 +199,9 @@ public class AnalyticsCollector
   @Override
   public final void onAudioDecoderInitialized(
       String decoderName, long initializedTimestampMs, long initializationDurationMs) {
+    if (listeners.isEmpty()) {
+      return;
+    }
     EventTime eventTime = generateReadingMediaPeriodEventTime();
     for (AnalyticsListener listener : listeners) {
       listener.onDecoderInitialized(
@@ -202,6 +211,9 @@ public class AnalyticsCollector
 
   @Override
   public final void onAudioInputFormatChanged(Format format) {
+    if (listeners.isEmpty()) {
+      return;
+    }
     EventTime eventTime = generateReadingMediaPeriodEventTime();
     for (AnalyticsListener listener : listeners) {
       listener.onDecoderInputFormatChanged(eventTime, C.TRACK_TYPE_AUDIO, format);
@@ -284,6 +296,9 @@ public class AnalyticsCollector
 
   @Override
   public final void onDroppedFrames(int count, long elapsedMs) {
+    if (listeners.isEmpty()) {
+      return;
+    }
     EventTime eventTime = generateLastReportedPlayingMediaPeriodEventTime();
     for (AnalyticsListener listener : listeners) {
       listener.onDroppedVideoFrames(eventTime, count, elapsedMs);
@@ -360,6 +375,9 @@ public class AnalyticsCollector
       @Nullable MediaPeriodId mediaPeriodId,
       LoadEventInfo loadEventInfo,
       MediaLoadData mediaLoadData) {
+    if (listeners.isEmpty()) {
+      return;
+    }
     EventTime eventTime = generateMediaPeriodEventTime(windowIndex, mediaPeriodId);
     for (AnalyticsListener listener : listeners) {
       listener.onLoadStarted(eventTime, loadEventInfo, mediaLoadData);
@@ -372,6 +390,9 @@ public class AnalyticsCollector
       @Nullable MediaPeriodId mediaPeriodId,
       LoadEventInfo loadEventInfo,
       MediaLoadData mediaLoadData) {
+    if (listeners.isEmpty()) {
+      return;
+    }
     EventTime eventTime = generateMediaPeriodEventTime(windowIndex, mediaPeriodId);
     for (AnalyticsListener listener : listeners) {
       listener.onLoadCompleted(eventTime, loadEventInfo, mediaLoadData);
@@ -384,6 +405,9 @@ public class AnalyticsCollector
       @Nullable MediaPeriodId mediaPeriodId,
       LoadEventInfo loadEventInfo,
       MediaLoadData mediaLoadData) {
+    if (listeners.isEmpty()) {
+      return;
+    }
     EventTime eventTime = generateMediaPeriodEventTime(windowIndex, mediaPeriodId);
     for (AnalyticsListener listener : listeners) {
       listener.onLoadCanceled(eventTime, loadEventInfo, mediaLoadData);
@@ -425,6 +449,9 @@ public class AnalyticsCollector
   @Override
   public final void onDownstreamFormatChanged(
       int windowIndex, @Nullable MediaPeriodId mediaPeriodId, MediaLoadData mediaLoadData) {
+    if (listeners.isEmpty()) {
+      return;
+    }
     EventTime eventTime = generateMediaPeriodEventTime(windowIndex, mediaPeriodId);
     for (AnalyticsListener listener : listeners) {
       listener.onDownstreamFormatChanged(eventTime, mediaLoadData);
@@ -458,6 +485,9 @@ public class AnalyticsCollector
 
   @Override
   public final void onLoadingChanged(boolean isLoading) {
+    if (listeners.isEmpty()) {
+      return;
+    }
     EventTime eventTime = generatePlayingMediaPeriodEventTime();
     for (AnalyticsListener listener : listeners) {
       listener.onLoadingChanged(eventTime, isLoading);

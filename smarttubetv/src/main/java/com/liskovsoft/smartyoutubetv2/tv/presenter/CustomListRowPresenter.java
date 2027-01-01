@@ -13,6 +13,7 @@ public class CustomListRowPresenter extends ListRowPresenter {
     private static final int HIGH_RAM_CARD_POOL_SIZE = 24;
     private final RecyclerView.RecycledViewPool mSharedPool = new RecyclerView.RecycledViewPool();
     private boolean mPoolSized;
+    private boolean mIsLowRam;
 
     public CustomListRowPresenter() {
         super(ViewUtil.FOCUS_ZOOM_FACTOR, ViewUtil.FOCUS_DIMMER_ENABLED);
@@ -27,12 +28,17 @@ public class CustomListRowPresenter extends ListRowPresenter {
                 mPoolSized = true;
                 Context ctx = holder.view.getContext();
                 ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
-                boolean lowRam = am != null && Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice();
-                mSharedPool.setMaxRecycledViews(0, lowRam ? LOW_RAM_CARD_POOL_SIZE : HIGH_RAM_CARD_POOL_SIZE);
+                mIsLowRam = am != null && Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice();
+                mSharedPool.setMaxRecycledViews(0, mIsLowRam ? LOW_RAM_CARD_POOL_SIZE : HIGH_RAM_CARD_POOL_SIZE);
             }
             // Share one RecycledViewPool across all horizontal Browse rows to eliminate ViewHolder
             // inflation stalls when scrolling vertically between rows.
-            ((ListRowPresenter.ViewHolder) holder).getGridView().setRecycledViewPool(mSharedPool);
+            RecyclerView gridView = ((ListRowPresenter.ViewHolder) holder).getGridView();
+            gridView.setRecycledViewPool(mSharedPool);
+            if (mIsLowRam && gridView.getLayoutManager() != null) {
+                // Disable GapWorker speculative off-screen card ViewHolder inflation on low-RAM TVs.
+                gridView.getLayoutManager().setItemPrefetchEnabled(false);
+            }
         }
     }
 }

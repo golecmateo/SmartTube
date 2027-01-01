@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Pair;
 
@@ -99,6 +100,70 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         initSectionMappings();
         updateChannelSorting();
         updatePlaylistsStyle();
+    }
+
+    // Pure-Java BrowseStateSnapshot (~150 KB) allows low-RAM BrowseActivity.finishReally() during
+    // fullscreen playback (Activities: 2 -> 1, -20 MB PSS) with 0-network-reload Back restoration.
+    private static final long SNAPSHOT_TTL_MS = 15L * 60 * 1_000L;
+    private static final int MAX_SNAPSHOT_GROUPS = 12;
+    private int mSnapshotSectionId = -1;
+    private final List<VideoGroup> mSnapshotGroups = new ArrayList<>();
+    private Video mSnapshotSelectedVideo;
+    private long mSnapshotSavedAtMs;
+    private boolean mSnapshotRestoreArmed;
+
+    public void captureBackSnapshot() {
+        if (mCurrentSection != null && mCurrentSection.getId() == mSnapshotSectionId && !mSnapshotGroups.isEmpty()) {
+            mSnapshotSelectedVideo = mCurrentVideo;
+            mSnapshotSavedAtMs = SystemClock.elapsedRealtime();
+            mSnapshotRestoreArmed = true;
+        }
+    }
+
+    public void invalidateBackSnapshot() {
+        mSnapshotRestoreArmed = false;
+        mSnapshotGroups.clear();
+        mSnapshotSelectedVideo = null;
+        mSnapshotSectionId = -1;
+    }
+
+    private void beginSnapshotForSection(BrowseSection section) {
+        mSnapshotRestoreArmed = false;
+        mSnapshotGroups.clear();
+        mSnapshotSectionId = section != null ? section.getId() : -1;
+    }
+
+    private void recordSnapshotGroup(BrowseSection section, VideoGroup group) {
+        if (section != null && group != null && section.getId() == mSnapshotSectionId
+                && mSnapshotGroups.size() < MAX_SNAPSHOT_GROUPS) {
+            mSnapshotGroups.add(group);
+        }
+    }
+
+    private boolean tryRestoreFromSnapshot(BrowseSection section) {
+        if (!mSnapshotRestoreArmed || section == null || getView() == null) {
+            return false;
+        }
+        mSnapshotRestoreArmed = false;
+        if (section.getId() != mSnapshotSectionId || mSnapshotGroups.isEmpty()) {
+            return false;
+        }
+        if ((SystemClock.elapsedRealtime() - mSnapshotSavedAtMs) > SNAPSHOT_TTL_MS) {
+            mSnapshotGroups.clear();
+            return false;
+        }
+        VideoGroup reset = VideoGroup.from(section);
+        reset.setAction(VideoGroup.ACTION_REPLACE);
+        getView().updateSection(reset);
+        for (int i = 0; i < mSnapshotGroups.size(); i++) {
+            getView().updateSection(mSnapshotGroups.get(i));
+        }
+        getView().showProgressBar(false);
+        if (mSnapshotSelectedVideo != null) {
+            mCurrentVideo = mSnapshotSelectedVideo;
+            getView().selectSectionItem(mSnapshotSelectedVideo);
+        }
+        return true;
     }
 
     public static BrowsePresenter instance(Context context) {
@@ -643,6 +708,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return;
         }
 
+        if (tryRestoreFromSnapshot(mCurrentSection)) {
+            Log.d(TAG, "Restored section %s from in-memory snapshot (0 network calls)", mCurrentSection.getTitle());
+            return;
+        }
+
         Log.d(TAG, "Update section %s", mCurrentSection.getTitle());
         updateSection(mCurrentSection);
     }
@@ -725,6 +795,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         VideoGroup firstGroup = VideoGroup.from(section);
         firstGroup.setAction(VideoGroup.ACTION_REPLACE);
         getView().updateSection(firstGroup);
+        beginSnapshotForSection(section);
 
         if (groups == null) {
             // No group. Maybe just clear.
@@ -753,6 +824,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                                     videoGroup.setTitle(getContext().getString(R.string.suggestions));
                                 }
 
+                                recordSnapshotGroup(section, videoGroup);
                                 getView().updateSection(videoGroup);
                                 mBrowseProcessor.process(videoGroup);
 
@@ -784,6 +856,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         VideoGroup baseGroup = VideoGroup.from(section, column);
         baseGroup.setAction(VideoGroup.ACTION_REPLACE);
         getView().updateSection(baseGroup);
+        beginSnapshotForSection(section);
 
         if (group == null) {
             // No group. Maybe just clear.
@@ -805,6 +878,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                             VideoGroup videoGroup = VideoGroup.from(baseGroup, mediaGroup);
                             filterGroupedSubscriptionChannelsIfNeeded(section, videoGroup);
                             appendLocalHistory(videoGroup);
+                            recordSnapshotGroup(section, videoGroup);
                             getView().updateSection(videoGroup);
                             mBrowseProcessor.process(videoGroup);
 

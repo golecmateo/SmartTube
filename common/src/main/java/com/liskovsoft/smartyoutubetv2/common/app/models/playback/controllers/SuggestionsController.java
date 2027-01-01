@@ -47,6 +47,9 @@ public class SuggestionsController extends BasePlayerController {
     private int mFocusCount;
     private int mNextRetryCount;
     private List<ChapterItem> mChapters;
+    // Data-only deferred suggestions: keep parsed VideoGroups in RAM (~30 KB) while HUD is hidden
+    // so Leanback does not inflate 6-12 hidden cards or download/decode thumbnails until HUD opens.
+    private final List<VideoGroup> mDeferredSuggestionGroups = new ArrayList<>();
     private final Runnable mChapterHandler = this::startChapterNotificationServiceIfNeededInt;
     private static final int MAX_PLAYLIST_CONTINUATIONS = 20;
     private static final int CHAPTER_NOTIFICATION_Id = 565;
@@ -70,6 +73,7 @@ public class SuggestionsController extends BasePlayerController {
     public void onNewVideo(Video video) {
         // Remote control fix. Slow network fix. Suggestions may still be loading.
         // This could lead to changing current video info (title, id etc) to wrong one.
+        mDeferredSuggestionGroups.clear();
         disposeActions();
         //mCurrentGroup = video.getGroup(); // disable garbage collected
         //appendNextSectionVideoIfNeeded(video); // ConcurrentModificationException error
@@ -91,11 +95,13 @@ public class SuggestionsController extends BasePlayerController {
 
     @Override
     public void onEngineReleased() {
+        mDeferredSuggestionGroups.clear();
         disposeActions();
     }
 
     @Override
     public void onFinish() {
+        mDeferredSuggestionGroups.clear();
         disposeActions();
     }
 
@@ -119,10 +125,23 @@ public class SuggestionsController extends BasePlayerController {
     @Override
     public void onControlsShown(boolean shown) {
         if (shown) {
+            flushDeferredSuggestionsIfNeeded();
             focusCurrentChapter();
         } else {
             startChapterNotificationServiceIfNeeded();
         }
+    }
+
+    private void flushDeferredSuggestionsIfNeeded() {
+        if (mDeferredSuggestionGroups.isEmpty() || getPlayer() == null) {
+            return;
+        }
+        for (int i = 0; i < mDeferredSuggestionGroups.size(); i++) {
+            VideoGroup group = mDeferredSuggestionGroups.get(i);
+            getPlayer().updateSuggestions(group);
+            mBrowseProcessor.process(group);
+        }
+        mDeferredSuggestionGroups.clear();
     }
 
     @Override
@@ -204,7 +223,12 @@ public class SuggestionsController extends BasePlayerController {
                             getPlayer().showProgressBar(false);
 
                             VideoGroup videoGroup = VideoGroup.from(group, continueMediaGroup);
-                            getPlayer().updateSuggestions(videoGroup);
+                            if (getPlayer().isOverlayShown()) {
+                    getPlayer().updateSuggestions(videoGroup);
+                } else {
+                    // Defer UI row binding & Glide thumbnail fetches until the user actually opens the HUD.
+                    mDeferredSuggestionGroups.add(videoGroup);
+                }
                             mBrowseProcessor.process(videoGroup);
 
                             mergeUserAndRemoteQueue(videoGroup);
@@ -382,6 +406,7 @@ public class SuggestionsController extends BasePlayerController {
             return;
         }
 
+        mDeferredSuggestionGroups.clear();
         getPlayer().clearSuggestions(); // clear previous videos
 
         appendChaptersIfNeeded(mediaItemMetadata);
@@ -427,7 +452,12 @@ public class SuggestionsController extends BasePlayerController {
                     }
                 }
 
-                getPlayer().updateSuggestions(videoGroup);
+                if (getPlayer().isOverlayShown()) {
+                    getPlayer().updateSuggestions(videoGroup);
+                } else {
+                    // Defer UI row binding & Glide thumbnail fetches until the user actually opens the HUD.
+                    mDeferredSuggestionGroups.add(videoGroup);
+                }
                 mBrowseProcessor.process(videoGroup);
 
                 if (groupIndex == 0) {

@@ -22,6 +22,7 @@ import android.media.MediaCrypto;
 import android.media.MediaFormat;
 import android.media.audiofx.Virtualizer;
 import android.os.Handler;
+import android.os.SystemClock;
 import androidx.annotation.CallSuper;
 import androidx.annotation.Nullable;
 import com.google.android.exoplayer2.C;
@@ -107,6 +108,7 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
   private int pendingOpusSanityFrames;
   private boolean opusCoalesceVerified;
   private boolean opusCoalesceDisabled;
+  private long audioPollHorizonMs;
 
   private final Logger log = new Logger(Logger.Module.Audio, TAG);
 
@@ -643,6 +645,7 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
     // Skip coalescing during the first 100ms after seek/start so CodecDelay/SeekPreRoll stays exact.
     opusMinCoalescePtsUs = positionUs + 100_000L;
     pendingOpusSanityFrames = 0;
+    audioPollHorizonMs = 0L;
   }
 
   @Override
@@ -665,6 +668,7 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
       pendingStreamChangeCount = 0;
       opusPacker.reset();
       pendingOpusSanityFrames = 0;
+      audioPollHorizonMs = 0L;
       audioSink.flush();
     } finally {
       try {
@@ -719,6 +723,7 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
     } finally {
       opusPacker.reset();
       pendingOpusSanityFrames = 0;
+      audioPollHorizonMs = 0L;
     }
   }
 
@@ -729,7 +734,27 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
     } finally {
       opusPacker.reset();
       pendingOpusSanityFrames = 0;
+      audioPollHorizonMs = 0L;
     }
+  }
+
+  @Override
+  protected boolean shouldSkipRenderPass() {
+    // Audio poll-horizon gate: when AudioTrack's ring is full (250-360ms buffered) or a fresh
+    // decoded burst was just written and no audio decode is in-flight, skip idle 60Hz video ticks
+    // instead of hammering AudioTrack.write() + dequeueOutputBuffer(0) + dequeueInputBuffer(0).
+    return !isCodecDraining()
+        && audioSink.hasPendingData()
+        && SystemClock.elapsedRealtime() < audioPollHorizonMs;
+  }
+
+  @Override
+  protected boolean shouldSkipFeedInputBuffer() {
+    // When AudioTrack ring is already full (poll horizon active), stop feeding more compressed
+    // packets into the audio decoder so it doesn't churn dequeueInputBuffer(0) -> -1 every 16ms.
+    return !isCodecDraining()
+        && audioSink.hasPendingData()
+        && SystemClock.elapsedRealtime() < audioPollHorizonMs;
   }
 
   @Override
@@ -837,6 +862,10 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
         codec.releaseOutputBuffer(bufferIndex, false);
         decoderCounters.renderedOutputBufferCount++;
         return true;
+      } else if (audioSink.hasPendingData()) {
+        // AudioTrack ring is full (~250-360ms buffered ahead of playback head): hold off for 35ms
+        // so 60Hz video ticks don't hammer AudioTrack.write() & MediaCodec dequeue*(0) -> -1 IPCs.
+        audioPollHorizonMs = SystemClock.elapsedRealtime() + 35L;
       }
     } catch (AudioSink.InitializationException | AudioSink.WriteException e) {
       throw ExoPlaybackException.createForRenderer(e, getIndex());

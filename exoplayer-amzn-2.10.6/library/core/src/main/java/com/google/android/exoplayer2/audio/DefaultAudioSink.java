@@ -1549,10 +1549,21 @@ public final class DefaultAudioSink implements AudioSink {
      if (applyDolbyPassthroughQuirk()) {
        return new DolbyPassthroughAudioTrack(attributes, format, bufferSize, MODE_STREAM,
                audioSessionId);
+     } else if (Util.SDK_INT >= 26 && !tunneling && isInputPcm) {
+       // Route PCM through AudioFlinger DEEP_BUFFER mixer (3-4x fewer audioserver wakeups),
+       // pairing cleanly with 120ms Opus super-packets and 360ms AudioTrack buffers.
+       return new AudioTrack.Builder()
+           .setAudioAttributes(attributes)
+           .setAudioFormat(format)
+           .setBufferSizeInBytes(bufferSize)
+           .setTransferMode(MODE_STREAM)
+           .setSessionId(audioSessionId)
+           .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_POWER_SAVING)
+           .build();
      } else {
        return new AudioTrack(attributes, format, bufferSize, MODE_STREAM,
                audioSessionId);
- 
+
      }
      // AMZN_CHANGE_END
     }

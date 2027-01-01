@@ -31,7 +31,7 @@ import java.util.UUID;
 
 public class ExoPlayerInitializer {
     private static final long LOW_RAM_THRESHOLD_BYTES = 1_536L * 1024 * 1024; // 1.5 GB
-    private static final int LOW_RAM_MAX_BUFFER_BYTES = 8 * 1024 * 1024; // 8 MB hard cap
+    private static final int LOW_RAM_MAX_BUFFER_BYTES = 6 * 1024 * 1024; // 6 MB hard cap (~8-10s @ 1080p60, trims .LOS)
     private static final int LOW_RAM_MEDIUM_TARGET_BYTES = 4 * 1024 * 1024; // 4 MB (~8-10s @ 3-4Mbps 1080p)
     // Exact 4x4 KiB (16,384 B) ART .LOS page alignment accounting for the 12-16 B byte[] header.
     private static final int LOW_RAM_ALLOCATION_SEGMENT_BYTES = 16 * 1024 - 16;

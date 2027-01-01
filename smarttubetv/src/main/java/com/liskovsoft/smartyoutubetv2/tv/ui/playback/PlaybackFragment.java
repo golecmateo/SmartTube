@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import android.content.Context;
 import android.media.session.PlaybackState;
+import android.net.wifi.WifiManager;
 import android.os.Build.VERSION;
 import android.os.Bundle;
 import android.os.Handler;
@@ -131,6 +133,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private Boolean mIsControlsShownPreviously;
     private Video mPendingFocus;
     private String mSelectedVideoId;
+    private WifiManager.WifiLock mWifiLock;
     private final Handler mHairlineHandler = new Handler(Looper.getMainLooper());
     private final Runnable mHairlineUpdater = new Runnable() {
         @Override
@@ -231,6 +234,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
      */
     @Override
     public void onStop() {
+        releaseWifiLock();
         mHairlineHandler.removeCallbacks(mHairlineUpdater);
         clearPreloadBackdrop();
         super.onStop();
@@ -260,6 +264,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         // NOTE: don't move this into another place! Multiple components rely on it.
         mPlaybackPresenter.onViewResumed();
+        acquireWifiLock();
 
         showHideWidgets(true); // PIP mode fix
         blockEngine(false); // reset bg mode
@@ -272,6 +277,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         // NOTE: don't move this into another place! Multiple components rely on it.
         mPlaybackPresenter.onViewPaused();
+        releaseWifiLock();
 
         if (Util.SDK_INT <= 23) {
             maybeReleasePlayer();
@@ -565,6 +571,39 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         if (mDebugInfoManager == null) {
             mDebugInfoManager = new DebugInfoManager(getView().findViewById(R.id.debug_view_group), mPlayer, mPlayerInitializer, mExoPlayerController);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void acquireWifiLock() {
+        if (getContext() == null) {
+            return;
+        }
+        try {
+            if (mWifiLock == null) {
+                WifiManager wm = (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    int mode = VERSION.SDK_INT >= 29
+                            ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                            : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    mWifiLock = wm.createWifiLock(mode, "SmartTube:Playback");
+                    mWifiLock.setReferenceCounted(false);
+                }
+            }
+            if (mWifiLock != null && !mWifiLock.isHeld()) {
+                mWifiLock.acquire();
+            }
+        } catch (Throwable ignored) {
+            // Gracefully ignore on devices without Wi-Fi or restricted lock permissions.
+        }
+    }
+
+    private void releaseWifiLock() {
+        try {
+            if (mWifiLock != null && mWifiLock.isHeld()) {
+                mWifiLock.release();
+            }
+        } catch (Throwable ignored) {
         }
     }
 
