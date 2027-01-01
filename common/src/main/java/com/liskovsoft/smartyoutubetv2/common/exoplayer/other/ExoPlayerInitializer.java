@@ -33,7 +33,8 @@ public class ExoPlayerInitializer {
     private static final long LOW_RAM_THRESHOLD_BYTES = 1_536L * 1024 * 1024; // 1.5 GB
     private static final int LOW_RAM_MAX_BUFFER_BYTES = 8 * 1024 * 1024; // 8 MB hard cap
     private static final int LOW_RAM_MEDIUM_TARGET_BYTES = 4 * 1024 * 1024; // 4 MB (~8-10s @ 3-4Mbps 1080p)
-    private static final int LOW_RAM_ALLOCATION_SEGMENT_BYTES = 16 * 1024; // 16 KB slabs (vs 64 KB default)
+    // Exact 4x4 KiB (16,384 B) ART .LOS page alignment accounting for the 12-16 B byte[] header.
+    private static final int LOW_RAM_ALLOCATION_SEGMENT_BYTES = 16 * 1024 - 16;
     private final int mMaxBufferBytes;
     private final boolean mIsLowRam;
     private final PlayerData mPlayerData;
@@ -120,10 +121,10 @@ public class ExoPlayerInitializer {
         //DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS // 2_500
         //DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS // 5_000
 
-        // Default values
+        // Default values: decouple fast 1-GOP cold start (500ms) from stall-safe rebuffer (5000ms).
         int minBufferMs = 30_000;
         int maxBufferMs = 30_000;
-        int bufferForPlaybackMs = 2_500;
+        int bufferForPlaybackMs = 500;
         int bufferForPlaybackAfterRebufferMs = 5_000;
 
         // The samples from the keyframe before the position are kept: a resume goes back to it inside the buffer, rather than loading

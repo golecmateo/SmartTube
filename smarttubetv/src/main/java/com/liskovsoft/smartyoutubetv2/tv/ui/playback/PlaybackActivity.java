@@ -5,6 +5,8 @@ import android.app.ActivityManager;
 import android.app.PictureInPictureParams;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -14,6 +16,7 @@ import androidx.fragment.app.Fragment;
 import com.bumptech.glide.Glide;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
+import com.liskovsoft.sharedutils.helpers.PlaybackQuiescenceGate;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerEngine;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
@@ -38,6 +41,14 @@ public class PlaybackActivity extends LeanbackActivity {
     private static final float GAMEPAD_TRIGGER_INTENSITY_OFF = 0.45f;
     private boolean gamepadTriggerPressed = false;
     private PlaybackFragment mPlaybackFragment;
+    private final Handler mQuiescenceHandler = new Handler(Looper.getMainLooper());
+    private boolean mPostBrowseGcScheduled;
+    private final Runnable mPostBrowseGcRunnable = () -> {
+        // Compact dead BrowseActivity heap on a single background thread after Browse finishes.
+        Thread t = new Thread(() -> Runtime.getRuntime().gc(), "playback-gc");
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -205,6 +216,12 @@ public class PlaybackActivity extends LeanbackActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        PlaybackQuiescenceGate.setPlaybackActive(true);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
 
@@ -212,7 +229,19 @@ public class PlaybackActivity extends LeanbackActivity {
         ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
         if (am != null && Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice()) {
             Glide.get(this).clearMemory();
+            if (!mPostBrowseGcScheduled) {
+                mPostBrowseGcScheduled = true;
+                mQuiescenceHandler.postDelayed(mPostBrowseGcRunnable, 600L);
+            }
         }
+    }
+
+    @Override
+    protected void onStop() {
+        mQuiescenceHandler.removeCallbacks(mPostBrowseGcRunnable);
+        mPostBrowseGcScheduled = false;
+        PlaybackQuiescenceGate.setPlaybackActive(false);
+        super.onStop();
     }
 
     @Override

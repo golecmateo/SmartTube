@@ -166,8 +166,9 @@ public final class DefaultAudioSink implements AudioSink {
 
   /**
    * A minimum length for the {@link AudioTrack} buffer, in microseconds.
+   * Sized to 360ms (3 x 120ms Opus Code-3 super-packets) so every 23,040-byte burst commits cleanly.
    */
-  private static final long MIN_BUFFER_DURATION_US = 250000;
+  private static final long MIN_BUFFER_DURATION_US = 360000;
   /**
    * A maximum length for the {@link AudioTrack} buffer, in microseconds.
    */

@@ -95,6 +95,10 @@ public final class MediaCodecInfo {
   public final boolean passthrough;
 
   private final boolean isVideo;
+  // Zero-boxing primitive open-addressed cache for isFormatSupported() (32 slots = 288 B).
+  private static final int SUPPORT_CACHE_MASK = 31;
+  private final long[] supportCacheKeys = new long[32];
+  private final byte[] supportCacheVals = new byte[32]; // 0=empty, 1=false, 2=true
 
   /**
    * Creates an instance representing an audio passthrough decoder.
@@ -198,6 +202,40 @@ public final class MediaCodecInfo {
    * @throws MediaCodecUtil.DecoderQueryException Thrown if an error occurs while querying decoders.
    */
   public boolean isFormatSupported(Format format) throws MediaCodecUtil.DecoderQueryException {
+    long key = computeFormatSupportKey(format);
+    int slot = (int) (key & SUPPORT_CACHE_MASK);
+    synchronized (supportCacheKeys) {
+      byte cached = supportCacheVals[slot];
+      if (cached != 0 && supportCacheKeys[slot] == key) {
+        return cached == 2;
+      }
+    }
+    boolean supported = isFormatSupportedUncached(format);
+    synchronized (supportCacheKeys) {
+      supportCacheKeys[slot] = key;
+      supportCacheVals[slot] = (byte) (supported ? 2 : 1);
+    }
+    return supported;
+  }
+
+  private static long computeFormatSupportKey(Format format) {
+    long h = 0xcbf29ce484222325L;
+    String codecs = format.codecs;
+    if (codecs != null) {
+      int len = codecs.length();
+      for (int i = 0; i < len; i++) {
+        h = (h ^ codecs.charAt(i)) * 0x100000001b3L;
+      }
+    }
+    h = (h ^ format.width) * 0x100000001b3L;
+    h = (h ^ format.height) * 0x100000001b3L;
+    h = (h ^ Math.round(format.frameRate * 100f)) * 0x100000001b3L;
+    h = (h ^ format.sampleRate) * 0x100000001b3L;
+    h = (h ^ format.channelCount) * 0x100000001b3L;
+    return h;
+  }
+
+  private boolean isFormatSupportedUncached(Format format) throws MediaCodecUtil.DecoderQueryException {
     if (!isCodecSupported(format.codecs)) {
       return false;
     }

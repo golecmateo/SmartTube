@@ -17,6 +17,7 @@ package com.google.android.exoplayer2.video;
 
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
+import android.app.ActivityManager;
 import android.content.Context;
 import android.graphics.Point;
 import android.media.MediaCodec;
@@ -142,6 +143,15 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   private @Nullable VideoFrameMetadataListener frameMetadataListener;
   private long nextWorkDelayMs = 10L;
   private float currentSurfaceFrameRate;
+  private long lastFrameReleaseTimeNs = C.TIME_UNSET;
+  private final boolean isLowRamDevice;
+  // RDMA credit-based sync video pipeline flow control: avoids hundreds of wasted
+  // dequeueInputBuffer(0)/dequeueOutputBuffer(0) -> -1 AMessage futex round-trips per second.
+  private int inFlightCount;
+  private int learnedPipelineCap = Integer.MAX_VALUE;
+  private boolean inputSaturated;
+  private long inputSaturatedSinceMs;
+  private boolean renderedOnTimeFrameThisPass;
 
   private final Logger log = new Logger(Logger.Module.Video, TAG);
   /**
@@ -285,6 +295,8 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
       frameReleaseTimeHelper = new VideoFrameReleaseTimeHelper(this.context);
     }
     // AMZN_CHANGE_END
+    ActivityManager am = (ActivityManager) this.context.getSystemService(Context.ACTIVITY_SERVICE);
+    this.isLowRamDevice = am != null && Util.SDK_INT >= 19 && am.isLowRamDevice();
     eventDispatcher = new EventDispatcher(eventHandler, eventListener);
     deviceNeedsNoPostProcessWorkaround = deviceNeedsNoPostProcessWorkaround();
     pendingOutputStreamOffsetsUs = new long[MAX_PENDING_OUTPUT_STREAM_OFFSET_COUNT];
@@ -403,6 +415,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     initialPositionUs = C.TIME_UNSET;
     consecutiveDroppedFrameCount = 0;
     lastInputTimeUs = C.TIME_UNSET;
+    resetPipelineCredits();
     if (pendingOutputStreamOffsetCount != 0) {
       outputStreamOffsetUs = pendingOutputStreamOffsetsUs[pendingOutputStreamOffsetCount - 1];
       pendingOutputStreamOffsetCount = 0;
@@ -454,6 +467,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     lastInputTimeUs = C.TIME_UNSET;
     outputStreamOffsetUs = C.TIME_UNSET;
     pendingOutputStreamOffsetCount = 0;
+    resetPipelineCredits();
     clearReportedVideoSize();
     clearRenderedFirstFrame();
     frameReleaseTimeHelper.disable();
@@ -498,6 +512,45 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   }
 
   @Override
+  public void render(long positionUs, long elapsedRealtimeUs) throws ExoPlaybackException {
+    renderedOnTimeFrameThisPass = false;
+    super.render(positionUs, elapsedRealtimeUs);
+  }
+
+  @Override
+  protected boolean shouldSkipFeedInputBuffer() {
+    if (!inputSaturated || isCodecDraining() || inFlightCount < learnedPipelineCap) {
+      return false;
+    }
+    return (SystemClock.elapsedRealtime() - inputSaturatedSinceMs) < 33L;
+  }
+
+  @Override
+  protected void onInputBufferDequeueFailed() {
+    if (inFlightCount > 0 && !isCodecDraining()) {
+      if (inFlightCount < learnedPipelineCap) {
+        learnedPipelineCap = inFlightCount;
+      }
+      inputSaturated = true;
+      inputSaturatedSinceMs = SystemClock.elapsedRealtime();
+    }
+  }
+
+  @Override
+  protected boolean shouldContinueDrainingOutput() {
+    return !renderedOnTimeFrameThisPass;
+  }
+
+  private void resetPipelineCredits() {
+    inFlightCount = 0;
+    learnedPipelineCap = Integer.MAX_VALUE;
+    inputSaturated = false;
+    inputSaturatedSinceMs = 0L;
+    renderedOnTimeFrameThisPass = false;
+    lastFrameReleaseTimeNs = C.TIME_UNSET;
+  }
+
+  @Override
   public long getNextWorkDelayMs() {
     return nextWorkDelayMs;
   }
@@ -521,6 +574,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
       this.surface = surface;
       currentSurfaceFrameRate = 0f;
       nextWorkDelayMs = 10L;
+      lastFrameReleaseTimeNs = C.TIME_UNSET;
       @State int state = getState();
       MediaCodec codec = getCodec();
       if (codec != null) {
@@ -625,6 +679,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
       super.releaseCodec();
     } finally {
       buffersInCodecCount = 0;
+      resetPipelineCredits();
     }
   }
 
@@ -635,6 +690,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
       return super.flushOrReleaseCodec();
     } finally {
       buffersInCodecCount = 0;
+      resetPipelineCredits();
     }
   }
 
@@ -678,6 +734,8 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   @Override
   protected void onQueueInputBuffer(DecoderInputBuffer buffer) {
     buffersInCodecCount++;
+    inFlightCount++;
+    inputSaturated = false;
     lastInputTimeUs = Math.max(buffer.timeUs, lastInputTimeUs);
     if (Util.SDK_INT < 23 && tunneling) {
       // In tunneled mode before API 23 we don't have a way to know when the buffer is output, so
@@ -791,10 +849,23 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     if (Util.SDK_INT >= 21) {
       // Let the underlying framework time the release.
       if (earlyUs < 50000) {
+        // Backport b/263454203: skip duplicate frames targeting the exact same VSync (e.g. 1.25x-2x
+        // speed) so we don't waste SurfaceFlinger Binder IPC or starve OMX output BufferQueues.
+        if (lastFrameReleaseTimeNs != C.TIME_UNSET
+            && adjustedReleaseTimeNs == lastFrameReleaseTimeNs
+            && !isLastBuffer) {
+          skipOutputBuffer(codec, bufferIndex, presentationTimeUs);
+          return true;
+        }
+        lastFrameReleaseTimeNs = adjustedReleaseTimeNs;
         updateSurfaceFrameRateV30(format.frameRate);
         notifyFrameMetadataListener(presentationTimeUs, adjustedReleaseTimeNs, format);
         renderOutputBufferV21(codec, bufferIndex, presentationTimeUs, adjustedReleaseTimeNs);
         nextWorkDelayMs = (format.frameRate > 0f && format.frameRate <= 31f) ? 16L : 10L;
+        if (earlyUs > -30_000L) {
+          // On-time frame released; break out of drainOutputBuffer loop to skip the guaranteed -1 poll.
+          renderedOnTimeFrameThisPass = true;
+        }
         return true;
       }
       // Frame-deadline adaptive sleep: avoid waking ExoPlayerImplInternal every 10ms while waiting
@@ -911,6 +982,10 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   @Override
   protected void onProcessedOutputBuffer(long presentationTimeUs) {
     buffersInCodecCount--;
+    if (inFlightCount > 0) {
+      inFlightCount--;
+    }
+    inputSaturated = false;
     while (pendingOutputStreamOffsetCount != 0
         && presentationTimeUs >= pendingOutputStreamSwitchTimesUs[0]) {
       outputStreamOffsetUs = pendingOutputStreamOffsetsUs[0];
@@ -1276,6 +1351,14 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     int maxWidth = format.width;
     int maxHeight = format.height;
     int maxInputSize = getMaxInputSize(codecInfo, format);
+    if (isLowRamDevice && !codecInfo.adaptive) {
+      // Non-adaptive OMX decoders allocate 6-8 input buffers x KEY_MAX_INPUT_SIZE in shared ashmem/
+      // DMA-buf. Don't scan other streamFormats and clamp overestimated macroblock formulas.
+      if (format.maxInputSize == Format.NO_VALUE && maxInputSize != Format.NO_VALUE) {
+        maxInputSize = clampLowRamMaxInputSize(maxInputSize, maxWidth, maxHeight);
+      }
+      return new CodecMaxValues(maxWidth, maxHeight, maxInputSize);
+    }
     if (streamFormats.length == 1) {
       // The single entry in streamFormats must correspond to the format for which the codec is
       // being configured.
@@ -1446,6 +1529,27 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     }
     // Estimate the maximum input size assuming three channel 4:2:0 subsampled input frames.
     return (maxPixels * 3) / (2 * minCompressionRatio);
+  }
+
+  /**
+   * Clamps overestimated macroblock KEY_MAX_INPUT_SIZE formulas on low-RAM non-adaptive decoders
+   * (e.g. 1080p AVC 1.56 MB -> 512 KB, 4K AVC 6.22 MB -> 2 MB), cutting shared ashmem/DMA-buf
+   * across 6-8 OMX input buffers while preserving generous headroom for YouTube I-frames.
+   */
+  public static int clampLowRamMaxInputSize(int rawSize, int width, int height) {
+    if (rawSize <= 0 || width <= 0 || height <= 0) {
+      return rawSize;
+    }
+    long pixels = (long) width * (long) height;
+    int cap;
+    if (pixels <= 1920L * 1088L) {
+      cap = 512 * 1024;
+    } else if (pixels <= 2560L * 1440L) {
+      cap = 1024 * 1024;
+    } else {
+      cap = 2 * 1024 * 1024;
+    }
+    return Math.min(rawSize, cap);
   }
 
   /**

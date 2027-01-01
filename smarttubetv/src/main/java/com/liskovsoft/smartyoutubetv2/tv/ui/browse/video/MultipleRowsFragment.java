@@ -1,5 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.video;
 
+import android.app.ActivityManager;
+import android.content.Context;
+import android.os.Build;
 import android.os.Bundle;
 import android.widget.Toast;
 import androidx.annotation.Nullable;
@@ -91,7 +94,15 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
 
         if (mRowsAdapter == null) {
             mRowPresenter = new CustomListRowPresenter();
-            mRowPresenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
+            boolean isLowRam = isLowRamDevice(getContext());
+            if (isLowRam) {
+                // Strip Leanback ShadowOverlayContainer Z-elevation dual-pass GPU shadows & outline
+                // clipping on low-RAM TVs (-25..35 Views & faster Mali RenderThread frames).
+                mRowPresenter.setShadowEnabled(false);
+                mRowPresenter.enableChildRoundedCorners(false);
+            } else {
+                mRowPresenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
+            }
 
             ClassPresenterSelector presenterSelector = new ClassPresenterSelector();
             presenterSelector.addClassPresenter(ListRow.class, mRowPresenter);
@@ -100,6 +111,14 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
             mRowsAdapter = new ArrayObjectAdapter(presenterSelector);
             setAdapter(mRowsAdapter);
         }
+    }
+
+    private static boolean isLowRamDevice(@Nullable Context context) {
+        if (context == null) {
+            return false;
+        }
+        ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        return am != null && Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice();
     }
 
     private void setupEventListeners() {

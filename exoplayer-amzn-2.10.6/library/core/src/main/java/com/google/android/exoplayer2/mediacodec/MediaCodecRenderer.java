@@ -679,8 +679,8 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
       long drainStartTimeMs = SystemClock.elapsedRealtime();
       TraceUtil.beginSection("drainAndFeed");
       try {
-        while (drainOutputBuffer(positionUs, elapsedRealtimeUs)) {}
-        while (feedInputBuffer() && shouldContinueFeeding(drainStartTimeMs)) {}
+        while (drainOutputBuffer(positionUs, elapsedRealtimeUs) && shouldContinueDrainingOutput()) {}
+        while (!shouldSkipFeedInputBuffer() && feedInputBuffer() && shouldContinueFeeding(drainStartTimeMs)) {}
       } catch (IllegalStateException e) {
         // SmartTube fix: a native MediaCodec error would otherwise propagate as
         // TYPE_UNEXPECTED. Try to recover in place; only surface a (typed) error if that fails.
@@ -1104,6 +1104,7 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
         if (log.allowVerbose()) {
           log.v("dequeueInputBuffer returned " + inputIndex + "... returning false");
         }
+        onInputBufferDequeueFailed();
         return false;
       }
       if (log.allowDebug()) {
@@ -1153,7 +1154,7 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
         codecReconfigurationState = RECONFIGURATION_STATE_QUEUE_PENDING;
       }
       adaptiveReconfigurationBytes = buffer.data.position();
-      result = readSource(formatHolder, buffer, false);
+      result = readInputBuffer(formatHolder, buffer);
     }
 
     if (hasReadStreamToEnd()) {
@@ -1405,6 +1406,26 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
   protected void onOutputFormatChanged(MediaCodec codec, MediaFormat outputFormat)
       throws ExoPlaybackException {
     // Do nothing.
+  }
+
+  protected int readInputBuffer(FormatHolder formatHolder, DecoderInputBuffer buffer) {
+    return readSource(formatHolder, buffer, false);
+  }
+
+  protected boolean shouldSkipFeedInputBuffer() {
+    return false;
+  }
+
+  protected void onInputBufferDequeueFailed() {
+    // Subclasses (e.g. MediaCodecVideoRenderer) may track sync input ring saturation.
+  }
+
+  protected boolean shouldContinueDrainingOutput() {
+    return true;
+  }
+
+  protected boolean isCodecDraining() {
+    return codecDrainState != DRAIN_STATE_NONE || inputStreamEnded;
   }
 
   /**

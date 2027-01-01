@@ -12,6 +12,7 @@ import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
+import com.liskovsoft.sharedutils.helpers.PlaybackQuiescenceGate;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
 
@@ -59,7 +60,8 @@ public class UpdateChannelsWorker extends Worker {
     }
 
     public static void cancel(Context context) {
-        if (VERSION.SDK_INT >= 23 && GlobalPreferences.instance(context).isChannelsServiceEnabled()) {
+        // Fix #6496: never gate cancel() on isChannelsServiceEnabled() — disabling the service must cancel it!
+        if (VERSION.SDK_INT >= 23) {
             Log.d(TAG, "Unregistering Channels update job...");
 
             SafeWorkManager workManager = SafeWorkManager.getInstance(context);
@@ -71,6 +73,18 @@ public class UpdateChannelsWorker extends Worker {
     @Override
     public Result doWork() {
         Log.d(TAG, "Starting worker %s...", this);
+
+        // Fix #6496: self-cancel if user disabled Channels Service.
+        if (!GlobalPreferences.instance(getApplicationContext()).isChannelsServiceEnabled()) {
+            cancel(getApplicationContext());
+            return Result.success();
+        }
+
+        // Defer background channel DB sync while fullscreen video playback is active (#6234).
+        if (PlaybackQuiescenceGate.isPlaybackActive()) {
+            Log.d(TAG, "Deferring channel update while playback is active");
+            return Result.retry();
+        }
 
         // Foreground ⇒ possible playback; skip sync to avoid CPU contention during video decode (#6234)
         if (!Helpers.isAppInForeground() || sIsWorkScheduled) {

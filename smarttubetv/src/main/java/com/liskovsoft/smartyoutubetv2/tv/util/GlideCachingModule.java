@@ -30,6 +30,12 @@ public class GlideCachingModule extends AppGlideModule {
     private static final int LOW_RAM_ARRAY_POOL_BYTES = 1024 * 1024; // 1 MB
 
     @Override
+    public boolean isManifestParsingEnabled() {
+        // Avoid reflective AndroidManifest <meta-data> scan on cold start.
+        return false;
+    }
+
+    @Override
     public void applyOptions(@NonNull Context context, @NonNull GlideBuilder builder) {
         // Limit disk cache size
         builder.setDiskCache(new InternalCacheDiskCacheFactory(context, CACHE_SIZE));

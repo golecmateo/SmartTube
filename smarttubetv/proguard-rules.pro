@@ -46,8 +46,19 @@
 -keep class com.liskovsoft.smartyoutubetv2.tv.ui.** { <init>(android.content.Context, ...); }
 -keep class androidx.leanback.** { <init>(android.content.Context, ...); }
 
-# ExoPlayer reflection (extractors, renderers, media sources)
--keep class com.google.android.exoplayer2.** { *; }
+# ExoPlayer reflection: keep only dynamically instantiated extension renderers & core consumer rules
+# (exoplayer-library-core/proguard-rules.txt is auto-merged) so R8 can tree-shake unused extractors.
+-keep class com.google.android.exoplayer2.ext.** { <init>(...); }
+-keep class com.google.android.exoplayer2.source.sabr.** { *; }
+-keep class com.google.android.exoplayer2.trackselection.** { *; }
+
+# Strip hot-loop void Assertions.checkState / checkArgument checks from release DEX.
+-assumenosideeffects class com.google.android.exoplayer2.util.Assertions {
+    public static void checkArgument(boolean);
+    public static void checkArgument(boolean, java.lang.Object);
+    public static void checkState(boolean);
+    public static void checkState(boolean, java.lang.Object);
+}
 
 # Suppress benign third-party warnings during R8
 -dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement

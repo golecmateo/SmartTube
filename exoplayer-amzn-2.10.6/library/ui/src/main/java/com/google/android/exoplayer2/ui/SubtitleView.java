@@ -60,6 +60,8 @@ public final class SubtitleView extends View implements TextOutput {
   private boolean applyEmbeddedFontSizes;
   private CaptionStyleCompat style;
   private float bottomPaddingFraction;
+  private boolean hasLastCueHash;
+  private long lastCueHash;
 
   public SubtitleView(Context context) {
     this(context, /* attrs= */ null);
@@ -96,7 +98,19 @@ public final class SubtitleView extends View implements TextOutput {
     if (this.cues == cues) {
       return;
     }
+    long cueHash = computeCueHash(cues);
+    if (cueHash != Long.MIN_VALUE && hasLastCueHash && cueHash == lastCueHash) {
+      // Identical consecutive rolling ASR cue payload: skip redundant StaticLayout/Canvas redraw.
+      this.cues = cues;
+      return;
+    }
     this.cues = cues;
+    if (cueHash != Long.MIN_VALUE) {
+      hasLastCueHash = true;
+      lastCueHash = cueHash;
+    } else {
+      hasLastCueHash = false;
+    }
     // Ensure we have sufficient painters.
     int cueCount = (cues == null) ? 0 : cues.size();
     while (painters.size() < cueCount) {
@@ -104,6 +118,47 @@ public final class SubtitleView extends View implements TextOutput {
     }
     // Invalidate to trigger drawing.
     invalidate();
+  }
+
+  /**
+   * Zero-allocation 64-bit FNV-1a fingerprint over cue text and geometry.
+   * Returns {@link Long#MIN_VALUE} when any cue carries a bitmap so image subs always redraw.
+   */
+  private static long computeCueHash(@Nullable List<Cue> cues) {
+    long h = 0xcbf29ce484222325L;
+    if (cues == null) {
+      return h ^ 0x9e3779b97f4a7c15L;
+    }
+    int size = cues.size();
+    h = (h ^ size) * 0x100000001b3L;
+    for (int i = 0; i < size; i++) {
+      Cue cue = cues.get(i);
+      if (cue == null) {
+        h = (h ^ 0xFFL) * 0x100000001b3L;
+        continue;
+      }
+      if (cue.bitmap != null) {
+        return Long.MIN_VALUE;
+      }
+      CharSequence text = cue.text;
+      if (text != null) {
+        int len = text.length();
+        h = (h ^ len) * 0x100000001b3L;
+        for (int j = 0; j < len; j++) {
+          h = (h ^ text.charAt(j)) * 0x100000001b3L;
+        }
+      } else {
+        h = (h ^ 0xFEL) * 0x100000001b3L;
+      }
+      h = (h ^ Float.floatToRawIntBits(cue.line)) * 0x100000001b3L;
+      h = (h ^ cue.lineType) * 0x100000001b3L;
+      h = (h ^ cue.lineAnchor) * 0x100000001b3L;
+      h = (h ^ Float.floatToRawIntBits(cue.position)) * 0x100000001b3L;
+      h = (h ^ cue.positionAnchor) * 0x100000001b3L;
+      h = (h ^ Float.floatToRawIntBits(cue.size)) * 0x100000001b3L;
+      h = (h ^ (cue.textAlignment != null ? cue.textAlignment.ordinal() : -1)) * 0x100000001b3L;
+    }
+    return h == Long.MIN_VALUE ? Long.MIN_VALUE + 1L : h;
   }
 
   /**

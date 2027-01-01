@@ -28,6 +28,7 @@ import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.ExoPlaybackException;
 import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.Format;
+import com.google.android.exoplayer2.FormatHolder;
 import com.google.android.exoplayer2.PlaybackParameters;
 import com.google.android.exoplayer2.PlayerMessage.Target;
 import com.google.android.exoplayer2.audio.AudioRendererEventListener.EventDispatcher;
@@ -98,6 +99,14 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
   private boolean allowPositionDiscontinuity;
   private long lastInputTimeUs;
   private int pendingStreamChangeCount;
+  private final OpusSuperPacketPacker opusPacker = new OpusSuperPacketPacker();
+  private final OpusSuperPacketPacker.SampleReader opusSourceReader =
+      (fh, buf) -> readSource(fh, buf, false);
+  private boolean isOpusCoalesceEligible;
+  private long opusMinCoalescePtsUs = C.TIME_UNSET;
+  private int pendingOpusSanityFrames;
+  private boolean opusCoalesceVerified;
+  private boolean opusCoalesceDisabled;
 
   private final Logger log = new Logger(Logger.Module.Audio, TAG);
 
@@ -491,6 +500,13 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
     channelCount = newFormat.channelCount;
     encoderDelay = newFormat.encoderDelay;
     encoderPadding = newFormat.encoderPadding;
+    opusPacker.reset();
+    isOpusCoalesceEligible = !opusCoalesceDisabled
+        && MimeTypes.AUDIO_OPUS.equals(newFormat.sampleMimeType)
+        && newFormat.channelCount == 2
+        && newFormat.sampleRate == 48_000
+        && newFormat.drmInitData == null;
+    pendingOpusSanityFrames = 0;
   }
 
   @Override
@@ -623,6 +639,10 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
     allowPositionDiscontinuity = true;
     lastInputTimeUs = C.TIME_UNSET;
     pendingStreamChangeCount = 0;
+    opusPacker.reset();
+    // Skip coalescing during the first 100ms after seek/start so CodecDelay/SeekPreRoll stays exact.
+    opusMinCoalescePtsUs = positionUs + 100_000L;
+    pendingOpusSanityFrames = 0;
   }
 
   @Override
@@ -643,6 +663,8 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
     try {
       lastInputTimeUs = C.TIME_UNSET;
       pendingStreamChangeCount = 0;
+      opusPacker.reset();
+      pendingOpusSanityFrames = 0;
       audioSink.flush();
     } finally {
       try {
@@ -688,6 +710,38 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
   @Override
   public PlaybackParameters getPlaybackParameters() {
     return audioSink.getPlaybackParameters();
+  }
+
+  @Override
+  protected void releaseCodec() {
+    try {
+      super.releaseCodec();
+    } finally {
+      opusPacker.reset();
+      pendingOpusSanityFrames = 0;
+    }
+  }
+
+  @Override
+  protected boolean flushOrReleaseCodec() {
+    try {
+      return super.flushOrReleaseCodec();
+    } finally {
+      opusPacker.reset();
+      pendingOpusSanityFrames = 0;
+    }
+  }
+
+  @Override
+  protected int readInputBuffer(FormatHolder formatHolder, DecoderInputBuffer buffer) {
+    if (isOpusCoalesceEligible && !opusCoalesceDisabled && !passthroughEnabled) {
+      int res = opusPacker.readCoalesced(formatHolder, buffer, opusSourceReader, opusMinCoalescePtsUs);
+      if (res == C.RESULT_BUFFER_READ && !opusCoalesceVerified && opusPacker.getLastPackedCount() >= 2) {
+        pendingOpusSanityFrames = opusPacker.getLastPackedCount();
+      }
+      return res;
+    }
+    return super.readInputBuffer(formatHolder, buffer);
   }
 
   @Override
@@ -761,6 +815,21 @@ public class MediaCodecAudioRenderer extends MediaCodecRenderer implements Media
       decoderCounters.skippedOutputBufferCount++;
       audioSink.handleDiscontinuity();
       return true;
+    }
+
+    // One-shot runtime verification on the first coalesced Code-3 Opus packet (3840 B per 20ms stereo 48kHz frame).
+    if (pendingOpusSanityFrames >= 2 && !opusCoalesceVerified) {
+      int expectedBytes = pendingOpusSanityFrames * 3840;
+      int actualBytes = buffer != null ? buffer.remaining() : 0;
+      if (actualBytes == expectedBytes) {
+        opusCoalesceVerified = true;
+      } else if (actualBytes > 0 && actualBytes < expectedBytes) {
+        // Non-standard OEM Opus decoder returned truncated output; disable coalescing permanently.
+        opusCoalesceDisabled = true;
+        isOpusCoalesceEligible = false;
+        opusPacker.reset();
+      }
+      pendingOpusSanityFrames = 0;
     }
 
     try {

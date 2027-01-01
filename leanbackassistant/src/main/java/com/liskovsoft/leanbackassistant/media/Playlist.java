@@ -192,6 +192,8 @@ public final class Playlist {
                     if (mediaGroup == null) {
                         break;
                     }
+                    // Fix #6737: advance pagination cursor instead of re-fetching page 2 three times.
+                    selectedGroup = mediaGroup;
                     mediaItems.addAll(mediaGroup.getMediaItems());
                 }
 

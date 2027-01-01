@@ -18,6 +18,9 @@ package com.google.android.exoplayer2.mediacodec;
 import android.media.MediaCodec;
 import androidx.annotation.Nullable;
 import com.google.android.exoplayer2.mediacodec.MediaCodecUtil.DecoderQueryException;
+import com.google.android.exoplayer2.util.MimeTypes;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -35,8 +38,9 @@ public interface MediaCodecSelector {
         public List<MediaCodecInfo> getDecoderInfos(
             String mimeType, boolean requiresSecureDecoder, boolean requiresTunnelingDecoder)
             throws DecoderQueryException {
-          return MediaCodecUtil.getDecoderInfos(
+          List<MediaCodecInfo> decoders = MediaCodecUtil.getDecoderInfos(
               mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
+          return prioritizeInprocAudioDecoders(mimeType, decoders);
         }
 
         @Override
@@ -67,4 +71,40 @@ public interface MediaCodecSelector {
    */
   @Nullable
   MediaCodecInfo getPassthroughDecoderInfo() throws DecoderQueryException;
+
+  /**
+   * Promotes zero-IPC in-process Mainline/Android 17 audio decoders ({@code c2.android.inproc.*})
+   * ahead of out-of-process {@code media.swcodec} decoders when present; zero-alloc no-op otherwise.
+   */
+  static List<MediaCodecInfo> prioritizeInprocAudioDecoders(
+      String mimeType, List<MediaCodecInfo> decoders) {
+    if (decoders == null || decoders.size() <= 1 || !MimeTypes.isAudio(mimeType)) {
+      return decoders;
+    }
+    boolean hasInproc = false;
+    for (int i = 0; i < decoders.size(); i++) {
+      String name = decoders.get(i).name;
+      if (name != null && name.startsWith("c2.android.inproc.")) {
+        hasInproc = true;
+        break;
+      }
+    }
+    if (!hasInproc) {
+      return decoders;
+    }
+    List<MediaCodecInfo> reordered = new ArrayList<>(decoders.size());
+    for (int i = 0; i < decoders.size(); i++) {
+      MediaCodecInfo info = decoders.get(i);
+      if (info.name != null && info.name.startsWith("c2.android.inproc.")) {
+        reordered.add(info);
+      }
+    }
+    for (int i = 0; i < decoders.size(); i++) {
+      MediaCodecInfo info = decoders.get(i);
+      if (info.name == null || !info.name.startsWith("c2.android.inproc.")) {
+        reordered.add(info);
+      }
+    }
+    return Collections.unmodifiableList(reordered);
+  }
 }

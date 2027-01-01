@@ -19,6 +19,8 @@ import androidx.annotation.Nullable;
 import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.decoder.SimpleDecoder;
 import java.nio.ByteBuffer;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Base class for subtitle parsers that use their own decode thread.
@@ -26,6 +28,28 @@ import java.nio.ByteBuffer;
 public abstract class SimpleSubtitleDecoder extends
     SimpleDecoder<SubtitleInputBuffer, SubtitleOutputBuffer, SubtitleDecoderException> implements
     SubtitleDecoder {
+
+  private static final Subtitle EMPTY_SUBTITLE = new Subtitle() {
+    @Override
+    public int getNextEventTimeIndex(long timeUs) {
+      return C.INDEX_UNSET;
+    }
+
+    @Override
+    public int getEventTimeCount() {
+      return 0;
+    }
+
+    @Override
+    public long getEventTime(int index) {
+      return 0;
+    }
+
+    @Override
+    public List<Cue> getCues(long timeUs) {
+      return Collections.emptyList();
+    }
+  };
 
   private final String name;
 
@@ -75,7 +99,13 @@ public abstract class SimpleSubtitleDecoder extends
       SubtitleInputBuffer inputBuffer, SubtitleOutputBuffer outputBuffer, boolean reset) {
     try {
       ByteBuffer inputData = inputBuffer.data;
-      Subtitle subtitle = decode(inputData.array(), inputData.limit(), reset);
+      // Fix #6281: 0-byte /api/timedtext HTTP 200 payloads caused NPE/crash loops inside TextRenderer.
+      Subtitle subtitle = (inputData == null || inputData.limit() <= 0)
+          ? EMPTY_SUBTITLE
+          : decode(inputData.array(), inputData.limit(), reset);
+      if (subtitle == null) {
+        subtitle = EMPTY_SUBTITLE;
+      }
       outputBuffer.setContent(inputBuffer.timeUs, subtitle, inputBuffer.subsampleOffsetUs);
       // Clear BUFFER_FLAG_DECODE_ONLY (see [Internal: b/27893809]).
       outputBuffer.clearFlag(C.BUFFER_FLAG_DECODE_ONLY);

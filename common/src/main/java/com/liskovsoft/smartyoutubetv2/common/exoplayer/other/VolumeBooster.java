@@ -59,7 +59,8 @@ public class VolumeBooster implements AudioListener, TickleListener {
             //double gainMb = 10 * log2 * 100;
             //mBooster.setTargetGain((int) gainMb);
 
-            double gainMb = 20 * Math.log10(mVolume * 3) * 100;
+            // Fix #4888: exact dB gain without +9.54 dB (3x) clipping overdrive.
+            double gainMb = 20 * Math.log10(mVolume) * 100;
             mGainMb = (int) gainMb;
             mBooster.setTargetGain(mGainMb);
 
