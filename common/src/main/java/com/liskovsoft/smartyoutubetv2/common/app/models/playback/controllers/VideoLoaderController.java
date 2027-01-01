@@ -441,7 +441,12 @@ public class VideoLoaderController extends BasePlayerController {
                 }
             case PlayerConstants.PLAYBACK_MODE_ALL:
             case PlayerConstants.PLAYBACK_MODE_SHUFFLE:
-                loadNext();
+                // Music-only autoplay: advance automatically on music/mixes, stop cleanly after regular videos.
+                if (getPlayerTweaksData().isAutoplayMusicOnlyEnabled() && !video.belongsToMusic()) {
+                    stopPlayback();
+                } else {
+                    loadNext();
+                }
                 break;
             case PlayerConstants.PLAYBACK_MODE_ONE:
                 if (VERSION.SDK_INT <= 19) {

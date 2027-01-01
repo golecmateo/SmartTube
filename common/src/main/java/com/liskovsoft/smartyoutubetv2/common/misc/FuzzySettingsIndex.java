@@ -179,6 +179,7 @@ public final class FuzzySettingsIndex {
         Action general = ctx -> GeneralSettingsPresenter.instance(ctx).show();
         Action mainUi = ctx -> MainUISettingsPresenter.instance(ctx).show();
         Action player = ctx -> PlayerSettingsPresenter.instance(ctx).show();
+        Action quickToggles = ctx -> com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.QuickTogglesPresenter.instance(ctx).show();
         Action afr = ctx -> AutoFrameRateSettingsPresenter.instance(ctx).show();
         Action subs = ctx -> SubtitleSettingsPresenter.instance(ctx).show();
         Action search = ctx -> SearchSettingsPresenter.instance(ctx).show();
@@ -188,6 +189,12 @@ public final class FuzzySettingsIndex {
         Action about = ctx -> AboutSettingsPresenter.instance(ctx).show();
 
         // Main UI & Themes & Feed Hygiene
+        list.add(new Entry("Quick Toggles (Control Center)", "Quick Access", "quick toggles control center audio night mode sponsorblock shorts ai old", quickToggles));
+        list.add(new Entry("Custom Home Rows & Reorder Home Rows", "User Interface", "custom home rows reorder move order subscriptions history watch later pin channel", mainUi));
+        list.add(new Entry("Hide Old Videos, AI-Labeled Videos & Shorts Everywhere", "User Interface", "hide old age days ai synthetic generated shorts everywhere not interested", mainUi));
+        list.add(new Entry("Audio-Only Mode, Frame-by-Frame Stepping & Music Autoplay", "Video Player", "audio only frame step paused music autoplay zero video bandwidth", player));
+        list.add(new Entry("YouTube Client Fallback Order", "Video Player", "client fallback order tv visionos web embed innertube playback", player));
+        list.add(new Entry("Copy Settings Between Accounts", "Accounts", "copy settings account profile transfer sync", accounts));
         list.add(new Entry("Card Skin (Modern Cardless / Classic / Compact)", "User Interface", "skin modern cardless classic compact flat card design", mainUi));
         list.add(new Entry("OKLCH Theme Accent Colors & Pure OLED Black Canvas", "User Interface", "accent color oklch cyan emerald violet amber oled black", mainUi));
         list.add(new Entry("Custom Home Rows & Fixed Eye-Line Focus (35%)", "User Interface", "custom home rows subscriptions history watch later horizon focus", mainUi));

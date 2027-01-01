@@ -70,6 +70,7 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
         appendSignOutSection(accounts, icons, settingsPresenter);
         appendProtectAccountWithPassword(settingsPresenter);
         appendSeparateSettings(settingsPresenter);
+        appendCopyAccountSettingsSection(accounts, settingsPresenter);
         appendSelectAccountOnBoot(settingsPresenter);
 
         Account account = getSignInService().getSelectedAccount();
@@ -170,6 +171,31 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
                     BrowsePresenter.instance(getContext()).updateSections();
                 },
                 AppPrefs.instance(getContext()).isMultiProfilesEnabled()));
+    }
+
+    private void appendCopyAccountSettingsSection(List<Account> accounts, AppDialogPresenter settingsPresenter) {
+        if (accounts == null || accounts.size() < 2) {
+            return;
+        }
+        AppPrefs prefs = AppPrefs.instance(getContext());
+        String currentProfile = prefs.getProfileNamePublic();
+        List<OptionItem> targets = new ArrayList<>();
+        for (Account account : accounts) {
+            String targetProfile = AppPrefs.normalizeProfileName(account);
+            if (currentProfile.equals(targetProfile)) {
+                continue;
+            }
+            targets.add(UiOptionItem.from(getFullName(account), opt -> {
+                int copied = prefs.copyProfileSettings(currentProfile, targetProfile);
+                MessageHelpers.showMessage(getContext(),
+                        copied > 0 ? R.string.msg_done : R.string.nothing_found);
+                settingsPresenter.closeDialog();
+            }));
+        }
+        if (!targets.isEmpty()) {
+            settingsPresenter.appendStringsCategory(
+                    getContext().getString(R.string.account_copy_settings_to), targets);
+        }
     }
 
     private String getFullName(Account account) {

@@ -149,6 +149,53 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
         putBoolean(WEB_PROXY_ENABLED, enabled);
     }
 
+    public String getProfileNamePublic() {
+        String name = getProfileName();
+        return TextUtils.isEmpty(name) ? ANONYMOUS_PROFILE_NAME : name;
+    }
+
+    public static String normalizeProfileName(Account account) {
+        return account != null && account.getName() != null
+                ? account.getName().replace(" ", "_")
+                : ANONYMOUS_PROFILE_NAME;
+    }
+
+    /**
+     * Copies all profile-scoped SmartTube settings from one account profile to another without touching
+     * OAuth credentials or watch history. Returns the number of preference blocks copied.
+     */
+    public int copyProfileSettings(String sourceProfile, String targetProfile) {
+        if (TextUtils.isEmpty(sourceProfile) || TextUtils.isEmpty(targetProfile)
+                || sourceProfile.equals(targetProfile)) {
+            return 0;
+        }
+        String[] keys = new String[] {
+                "video_player_data",
+                "video_player_tweaks_data",
+                "general_data",
+                "main_ui_data",
+                "search_data",
+                "content_block_data",
+                SIDEBAR_DATA,
+                CHANNEL_GROUP_DATA
+        };
+        int copied = 0;
+        for (String key : keys) {
+            String srcVal = getData(sourceProfile + "_" + key);
+            if (srcVal == null && !isMultiProfilesEnabled()) {
+                srcVal = getData(key);
+            }
+            if (srcVal != null) {
+                setData(targetProfile + "_" + key, srcVal);
+                copied++;
+            }
+        }
+        if (copied > 0 && targetProfile.equals(getProfileNamePublic())) {
+            onProfileChanged();
+        }
+        return copied;
+    }
+
     private String getProfileName() {
         return getString(LAST_PROFILE_NAME, null);
     }

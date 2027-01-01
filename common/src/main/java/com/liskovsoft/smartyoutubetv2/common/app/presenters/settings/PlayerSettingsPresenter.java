@@ -60,6 +60,10 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
     public void show() {
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
 
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.quick_toggles_title),
+                o -> QuickTogglesPresenter.instance(getContext()).show()));
+
         appendPlaybackModeCategory(settingsPresenter);
         appendVideoPresetsCategory(settingsPresenter);
         appendPlayerButtonsCategory(settingsPresenter);
@@ -527,6 +531,18 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
                 option -> mPlayerTweaksData.setNightModeAudioEnabled(option.isSelected()),
                 mPlayerTweaksData.isNightModeAudioEnabled()));
 
+        options.add(UiOptionItem.from(getContext().getString(R.string.player_audio_only_mode),
+                option -> mPlayerTweaksData.setAudioOnlyModeEnabled(option.isSelected()),
+                mPlayerTweaksData.isAudioOnlyModeEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.player_frame_step_paused),
+                option -> mPlayerTweaksData.setFrameStepWhenPausedEnabled(option.isSelected()),
+                mPlayerTweaksData.isFrameStepWhenPausedEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.player_autoplay_music_only),
+                option -> mPlayerTweaksData.setAutoplayMusicOnlyEnabled(option.isSelected()),
+                mPlayerTweaksData.isAutoplayMusicOnlyEnabled()));
+
         if (VERSION.SDK_INT >= 23) {
             AudioDeviceSyncManager syncMgr = AudioDeviceSyncManager.instance(getContext());
             options.add(UiOptionItem.from(getContext().getString(R.string.player_auto_device_audio_sync),
@@ -747,5 +763,87 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         //        mPlayerTweaksData.isSetOutputSurfaceWorkaroundEnabled()));
 
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.player_tweaks), options);
+
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.player_client_fallback_order),
+                o -> showClientFallbackOrderDialog()));
+    }
+
+    private void showClientFallbackOrderDialog() {
+        List<String> order = loadCurrentClientOrder();
+        AppDialogPresenter dialog = AppDialogPresenter.instance(getContext());
+        List<OptionItem> items = new ArrayList<>(order.size() + 1);
+        for (int i = 0; i < order.size(); i++) {
+            final int idx = i;
+            final String clientName = order.get(i);
+            items.add(UiOptionItem.from((i + 1) + ". " + clientName, opt -> {
+                AppDialogPresenter actions = AppDialogPresenter.instance(getContext());
+                List<OptionItem> actList = new ArrayList<>(3);
+                actList.add(UiOptionItem.from(getContext().getString(R.string.client_move_top), a -> {
+                    order.remove(idx);
+                    order.add(0, clientName);
+                    saveClientOrder(order);
+                    actions.closeDialog();
+                    dialog.closeDialog();
+                    showClientFallbackOrderDialog();
+                }));
+                if (idx > 0) {
+                    actList.add(UiOptionItem.from(getContext().getString(R.string.queue_move_up), a -> {
+                        java.util.Collections.swap(order, idx, idx - 1);
+                        saveClientOrder(order);
+                        actions.closeDialog();
+                        dialog.closeDialog();
+                        showClientFallbackOrderDialog();
+                    }));
+                }
+                if (idx < order.size() - 1) {
+                    actList.add(UiOptionItem.from(getContext().getString(R.string.queue_move_down), a -> {
+                        java.util.Collections.swap(order, idx, idx + 1);
+                        saveClientOrder(order);
+                        actions.closeDialog();
+                        dialog.closeDialog();
+                        showClientFallbackOrderDialog();
+                    }));
+                }
+                actions.appendStringsCategory(clientName, actList);
+                actions.showDialog(clientName);
+            }));
+        }
+        items.add(UiOptionItem.from(getContext().getString(R.string.client_reset_default), opt -> {
+            mMediaServiceData.setClientOrder(null);
+            MessageHelpers.showMessage(getContext(), R.string.msg_done);
+            dialog.closeDialog();
+        }));
+        dialog.appendStringsCategory(getContext().getString(R.string.player_client_fallback_order), items);
+        dialog.showDialog(getContext().getString(R.string.player_client_fallback_order));
+    }
+
+    private List<String> loadCurrentClientOrder() {
+        String[] defaults = MediaServiceData.getDefaultClientOrder();
+        List<String> result = new ArrayList<>(defaults.length);
+        String saved = mMediaServiceData.getClientOrder();
+        if (saved != null && !saved.isEmpty()) {
+            for (String s : saved.split(",")) {
+                String t = s.trim();
+                if (!t.isEmpty() && !result.contains(t)) {
+                    result.add(t);
+                }
+            }
+        }
+        for (String d : defaults) {
+            if (!result.contains(d)) {
+                result.add(d);
+            }
+        }
+        return result;
+    }
+
+    private void saveClientOrder(List<String> order) {
+        StringBuilder sb = new StringBuilder(64);
+        for (int i = 0; i < order.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(order.get(i));
+        }
+        mMediaServiceData.setClientOrder(sb.toString());
     }
 }

@@ -127,6 +127,72 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
                 o -> { homeRows.setShowWatchLaterRow(o.isSelected()); mRestartApp = true; },
                 homeRows.isShowWatchLaterRow()));
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.custom_home_rows), homeOptions);
+
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.custom_home_reorder),
+                o -> showReorderCustomHomeRowsDialog(homeRows)));
+
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.quick_toggles_title),
+                o -> QuickTogglesPresenter.instance(getContext()).show()));
+    }
+
+    private void showReorderCustomHomeRowsDialog(HomeRowComposerData homeRows) {
+        List<HomeRowComposerData.HomeRowSpec> active = homeRows.getActiveOrderedRows();
+        if (active.isEmpty()) {
+            MessageHelpers.showMessage(getContext(), R.string.nothing_found);
+            return;
+        }
+        AppDialogPresenter dialog = AppDialogPresenter.instance(getContext());
+        List<OptionItem> items = new ArrayList<>(active.size());
+        for (int i = 0; i < active.size(); i++) {
+            final HomeRowComposerData.HomeRowSpec spec = active.get(i);
+            final String label = (i + 1) + ". " + resolveHomeRowLabel(spec);
+            items.add(UiOptionItem.from(label, opt -> {
+                AppDialogPresenter actions = AppDialogPresenter.instance(getContext());
+                List<OptionItem> actList = new ArrayList<>(3);
+                actList.add(UiOptionItem.from(getContext().getString(R.string.queue_move_up), a -> {
+                    homeRows.moveRowUp(spec.id);
+                    mRestartApp = true;
+                    actions.closeDialog();
+                    dialog.closeDialog();
+                    showReorderCustomHomeRowsDialog(homeRows);
+                }));
+                actList.add(UiOptionItem.from(getContext().getString(R.string.queue_move_down), a -> {
+                    homeRows.moveRowDown(spec.id);
+                    mRestartApp = true;
+                    actions.closeDialog();
+                    dialog.closeDialog();
+                    showReorderCustomHomeRowsDialog(homeRows);
+                }));
+                if (spec.isChannelRow()) {
+                    actList.add(UiOptionItem.from(getContext().getString(R.string.queue_remove), a -> {
+                        homeRows.unpinChannelRow(spec.channelId);
+                        mRestartApp = true;
+                        actions.closeDialog();
+                        dialog.closeDialog();
+                        showReorderCustomHomeRowsDialog(homeRows);
+                    }));
+                }
+                actions.appendStringsCategory(label, actList);
+                actions.showDialog(label);
+            }));
+        }
+        dialog.appendStringsCategory(getContext().getString(R.string.custom_home_reorder), items);
+        dialog.showDialog(getContext().getString(R.string.custom_home_reorder));
+    }
+
+    private String resolveHomeRowLabel(HomeRowComposerData.HomeRowSpec spec) {
+        if (HomeRowComposerData.ROW_HISTORY.equals(spec.id)) {
+            return getContext().getString(R.string.header_history);
+        }
+        if (HomeRowComposerData.ROW_SUBSCRIPTIONS.equals(spec.id)) {
+            return getContext().getString(R.string.header_subscriptions);
+        }
+        if (HomeRowComposerData.ROW_WATCH_LATER.equals(spec.id)) {
+            return getContext().getString(R.string.header_playlists);
+        }
+        return spec.title != null ? spec.title : spec.channelId;
     }
 
     private void appendTopButtonsCategory(AppDialogPresenter settingsPresenter) {
@@ -386,6 +452,34 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
                 getContext().getString(R.string.feed_hygiene_hide_home_mixes),
                 opt -> hygiene.setHideHomeMixesEnabled(opt.isSelected()),
                 hygiene.isHideHomeMixesEnabled()));
+
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.feed_hygiene_hide_shorts_everywhere),
+                opt -> hygiene.setHideShortsEverywhereEnabled(opt.isSelected()),
+                hygiene.isHideShortsEverywhereEnabled()));
+
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.feed_hygiene_hide_ai_labeled),
+                opt -> hygiene.setHideAiLabeledEnabled(opt.isSelected()),
+                hygiene.isHideAiLabeledEnabled()));
+
+        int curAgeDays = hygiene.getMaxAgeDays();
+        String ageLabel = getContext().getString(R.string.feed_hygiene_max_age)
+                + " (" + (curAgeDays > 0 ? (curAgeDays + "d") : getContext().getString(R.string.option_disabled)) + ")";
+        options.add(UiOptionItem.from(ageLabel, opt -> {
+            AppDialogPresenter sub = AppDialogPresenter.instance(getContext());
+            List<OptionItem> ages = new ArrayList<>();
+            int[] dayOpts = {0, 7, 30, 180, 365};
+            for (int d : dayOpts) {
+                String lbl = d == 0 ? getContext().getString(R.string.option_disabled) : (d + "d");
+                ages.add(UiOptionItem.from(lbl, o -> {
+                    hygiene.setMaxAgeDays(d);
+                    sub.closeDialog();
+                }, curAgeDays == d));
+            }
+            sub.appendRadioCategory(getContext().getString(R.string.feed_hygiene_max_age), ages);
+            sub.showDialog(getContext().getString(R.string.feed_hygiene_max_age));
+        }));
 
         options.add(UiOptionItem.from(
                 getContext().getString(R.string.feed_hygiene_playlist_filter),

@@ -126,6 +126,9 @@ public class PlayerTweaksData implements ProfileChangeListener {
     private boolean mIsEnhancedCaptionsEnabled;
     private boolean mIsSidebarGroupsCollapsed;
     private boolean mIsNightModeAudioEnabled;
+    private boolean mIsAudioOnlyModeEnabled;
+    private boolean mIsFrameStepWhenPausedEnabled;
+    private boolean mIsAutoplayMusicOnlyEnabled;
     private final Runnable mPersistDataInt = this::persistDataInt;
 
     private PlayerTweaksData(Context context) {
@@ -856,6 +859,33 @@ public class PlayerTweaksData implements ProfileChangeListener {
         persistData();
     }
 
+    public boolean isAudioOnlyModeEnabled() {
+        return mIsAudioOnlyModeEnabled;
+    }
+
+    public void setAudioOnlyModeEnabled(boolean enable) {
+        mIsAudioOnlyModeEnabled = enable;
+        persistData();
+    }
+
+    public boolean isFrameStepWhenPausedEnabled() {
+        return mIsFrameStepWhenPausedEnabled;
+    }
+
+    public void setFrameStepWhenPausedEnabled(boolean enable) {
+        mIsFrameStepWhenPausedEnabled = enable;
+        persistData();
+    }
+
+    public boolean isAutoplayMusicOnlyEnabled() {
+        return mIsAutoplayMusicOnlyEnabled;
+    }
+
+    public void setAutoplayMusicOnlyEnabled(boolean enable) {
+        mIsAutoplayMusicOnlyEnabled = enable;
+        persistData();
+    }
+
     private void restoreData() {
         String data = mPrefs.getProfileData(VIDEO_PLAYER_TWEAKS_DATA);
 
@@ -946,6 +976,9 @@ public class PlayerTweaksData implements ProfileChangeListener {
         mIsSidebarGroupsCollapsed = Helpers.parseBoolean(split, 76, false);
         mIsNightModeAudioEnabled = Helpers.parseBoolean(split, 77, false);
         com.google.android.exoplayer2.audio.NightModeAudioProcessor.setGlobalEnabled(mIsNightModeAudioEnabled);
+        mIsAudioOnlyModeEnabled = Helpers.parseBoolean(split, 78, false);
+        mIsFrameStepWhenPausedEnabled = Helpers.parseBoolean(split, 79, true);
+        mIsAutoplayMusicOnlyEnabled = Helpers.parseBoolean(split, 80, false);
 
         updateDefaultValues();
     }
@@ -978,7 +1011,8 @@ public class PlayerTweaksData implements ProfileChangeListener {
                 mIsClockHudOnlyEnabled, mClockOpacityPercent, mIsMinimalProgressHairlineEnabled, mIsHideAutoChaptersEnabled,
                 mIsExcludeSubGroupChannelsEnabled, mIsSlimIconRailEnabled, mIsChatSideBySideEnabled,
                 mIsAutoRemoveWatchLaterEnabled, mIsAutoMuteProfanityEnabled, mIsEnhancedCaptionsEnabled,
-                mIsSidebarGroupsCollapsed, mIsNightModeAudioEnabled
+                mIsSidebarGroupsCollapsed, mIsNightModeAudioEnabled,
+                mIsAudioOnlyModeEnabled, mIsFrameStepWhenPausedEnabled, mIsAutoplayMusicOnlyEnabled
                 ));
     }
 

@@ -40,6 +40,11 @@ public final class FeedHygieneData extends DataChangeBase {
     private boolean mHideHomeMixes;
     private int mPlaylistContentFilter = PLAYLIST_FILTER_ALL;
     private int mWatchLaterSortOrder = WL_SORT_DEFAULT;
+    private int mMaxAgeDays; // 0 = disabled; e.g. 7, 30, 180, 365
+    private boolean mHideAiLabeled;
+    private boolean mHideShortsEverywhere;
+    private static final int MAX_NOT_INTERESTED = 256;
+    private final java.util.LinkedHashSet<String> mNotInterestedIds = new java.util.LinkedHashSet<>(32);
 
     private FeedHygieneData(Context context) {
         mPrefs = context != null ? AppPrefs.instance(context) : null;
@@ -106,6 +111,175 @@ public final class FeedHygieneData extends DataChangeBase {
     public void setWatchLaterSortOrder(int sortOrder) {
         mWatchLaterSortOrder = sortOrder;
         persistData();
+    }
+
+    public int getMaxAgeDays() {
+        return mMaxAgeDays;
+    }
+
+    public void setMaxAgeDays(int days) {
+        mMaxAgeDays = Math.max(0, days);
+        persistData();
+    }
+
+    public boolean isHideAiLabeledEnabled() {
+        return mHideAiLabeled;
+    }
+
+    public void setHideAiLabeledEnabled(boolean hide) {
+        mHideAiLabeled = hide;
+        persistData();
+    }
+
+    public boolean isHideShortsEverywhereEnabled() {
+        return mHideShortsEverywhere;
+    }
+
+    public void setHideShortsEverywhereEnabled(boolean hide) {
+        mHideShortsEverywhere = hide;
+        persistData();
+    }
+
+    /** Appends a single word to the blocked keyword list if not already present (1-click word picker). */
+    public boolean addBlockedKeyword(String word) {
+        if (word == null) return false;
+        String trimmed = word.trim();
+        if (trimmed.isEmpty() || matchesBlockedKeyword(trimmed)) {
+            return false;
+        }
+        String updated = mBlockedKeywordsRaw.isEmpty() ? trimmed : (mBlockedKeywordsRaw + ", " + trimmed);
+        setBlockedKeywordsRaw(updated);
+        return true;
+    }
+
+    /** Extracts clean blockable words (>= 3 chars) from a video title for the 1-click context menu picker. */
+    public List<String> extractBlockableWords(String title) {
+        if (title == null || title.isEmpty()) {
+            return Collections.emptyList();
+        }
+        java.util.ArrayList<String> out = new java.util.ArrayList<>(12);
+        java.util.HashSet<String> seen = new java.util.HashSet<>(16);
+        int start = -1;
+        for (int i = 0, n = title.length(); i <= n; i++) {
+            boolean isWordChar = i < n && (Character.isLetterOrDigit(title.charAt(i)) || title.charAt(i) == '\'');
+            if (isWordChar) {
+                if (start < 0) start = i;
+            } else if (start >= 0) {
+                int len = i - start;
+                if (len >= 3) {
+                    String w = title.substring(start, i);
+                    String low = w.toLowerCase(java.util.Locale.ROOT);
+                    if (seen.add(low) && !matchesBlockedKeyword(w)) {
+                        out.add(w);
+                    }
+                }
+                start = -1;
+            }
+        }
+        return out;
+    }
+
+    /** Records a dismissed "Not Interested" videoId in a bounded 256-slot FIFO set (~4 KB). */
+    public void markNotInterested(String videoId) {
+        if (videoId == null || videoId.isEmpty()) return;
+        mNotInterestedIds.remove(videoId);
+        mNotInterestedIds.add(videoId);
+        while (mNotInterestedIds.size() > MAX_NOT_INTERESTED) {
+            java.util.Iterator<String> it = mNotInterestedIds.iterator();
+            if (it.hasNext()) {
+                it.next();
+                it.remove();
+            } else {
+                break;
+            }
+        }
+        persistData();
+    }
+
+    public boolean isNotInterested(String videoId) {
+        return videoId != null && !mNotInterestedIds.isEmpty() && mNotInterestedIds.contains(videoId);
+    }
+
+    public int getNotInterestedCount() {
+        return mNotInterestedIds.size();
+    }
+
+    public void clearNotInterested() {
+        if (!mNotInterestedIds.isEmpty()) {
+            mNotInterestedIds.clear();
+            persistData();
+        }
+    }
+
+    /** Zero-regex parser estimating video age in days from YouTube localized strings (EN/DE/FR/ES/PT/IT/etc.). */
+    public static int estimateAgeDays(String metaText) {
+        if (metaText == null || metaText.isEmpty()) {
+            return -1;
+        }
+        String low = metaText.toLowerCase(java.util.Locale.ROOT);
+        int num = -1;
+        for (int i = 0, n = low.length(); i < n; i++) {
+            char c = low.charAt(i);
+            if (c >= '0' && c <= '9') {
+                int val = 0;
+                int j = i;
+                while (j < n && low.charAt(j) >= '0' && low.charAt(j) <= '9') {
+                    val = val * 10 + (low.charAt(j) - '0');
+                    j++;
+                }
+                // Check the word right after the number
+                while (j < n && low.charAt(j) == ' ') j++;
+                int wordEnd = j;
+                while (wordEnd < n && Character.isLetter(low.charAt(wordEnd))) wordEnd++;
+                if (wordEnd > j) {
+                    String unit = low.substring(j, wordEnd);
+                    if (unit.startsWith("year") || unit.startsWith("jahr") || unit.startsWith("an") || unit.startsWith("anno")) {
+                        return val * 365;
+                    }
+                    if (unit.startsWith("month") || unit.startsWith("monat") || unit.startsWith("mois") || unit.startsWith("mes")) {
+                        return val * 30;
+                    }
+                    if (unit.startsWith("week") || unit.startsWith("woch") || unit.startsWith("sem")) {
+                        return val * 7;
+                    }
+                    if (unit.startsWith("day") || unit.startsWith("tag") || unit.startsWith("jour") || unit.startsWith("dia") || unit.startsWith("giorn")) {
+                        return val;
+                    }
+                    if (unit.startsWith("hour") || unit.startsWith("stund") || unit.startsWith("min") || unit.startsWith("sec") || unit.startsWith("sek")) {
+                        num = 0;
+                    }
+                }
+                i = wordEnd;
+            }
+        }
+        return num;
+    }
+
+    public boolean isOlderThanMaxAge(Video video) {
+        if (mMaxAgeDays <= 0 || video == null || video.isLive) {
+            return false;
+        }
+        String meta = video.secondTitle != null ? video.secondTitle.toString() : null;
+        int ageDays = estimateAgeDays(meta);
+        return ageDays > 0 && ageDays > mMaxAgeDays;
+    }
+
+    /** Detects YouTube AI-generated / altered content disclosures in metadata or badges. */
+    public static boolean isAiLabeled(Video video) {
+        if (video == null) return false;
+        if (containsAiDisclosure(video.badge)) return true;
+        if (containsAiDisclosure(video.secondTitle != null ? video.secondTitle.toString() : null)) return true;
+        return containsAiDisclosure(video.description);
+    }
+
+    private static boolean containsAiDisclosure(String text) {
+        if (text == null || text.isEmpty()) return false;
+        String low = text.toLowerCase(java.util.Locale.ROOT);
+        return low.contains("altered or synthetic")
+                || low.contains("made with ai")
+                || low.contains("ai-generated")
+                || low.contains("verändert oder synthetisch")
+                || low.contains("mit ki erstellt");
     }
 
     /**
@@ -279,7 +453,9 @@ public final class FeedHygieneData extends DataChangeBase {
     public boolean isAnyBrowseFilterActive() {
         return hasBlockedKeywords() || mBedtimeMaxDurationMs > 0L || mHideHomeMixes
                 || mPlaylistContentFilter != PLAYLIST_FILTER_ALL
-                || mWatchLaterSortOrder != WL_SORT_DEFAULT;
+                || mWatchLaterSortOrder != WL_SORT_DEFAULT
+                || mMaxAgeDays > 0 || mHideAiLabeled || mHideShortsEverywhere
+                || !mNotInterestedIds.isEmpty();
     }
 
     private void restoreData() {
@@ -294,16 +470,36 @@ public final class FeedHygieneData extends DataChangeBase {
         mHideHomeMixes = Helpers.parseBoolean(split, 2, false);
         mPlaylistContentFilter = Helpers.parseInt(split, 3, PLAYLIST_FILTER_ALL);
         mWatchLaterSortOrder = Helpers.parseInt(split, 4, WL_SORT_DEFAULT);
+        mMaxAgeDays = Helpers.parseInt(split, 5, 0);
+        mHideAiLabeled = Helpers.parseBoolean(split, 6, false);
+        mHideShortsEverywhere = Helpers.parseBoolean(split, 7, false);
+        mNotInterestedIds.clear();
+        String niRaw = Helpers.parseStr(split, 8, "");
+        if (!niRaw.isEmpty()) {
+            for (String id : niRaw.split(",")) {
+                if (!id.isEmpty()) mNotInterestedIds.add(id);
+            }
+        }
     }
 
     private void persistData() {
         if (mPrefs != null) {
+            StringBuilder ni = new StringBuilder(mNotInterestedIds.size() * 12);
+            int idx = 0;
+            for (String id : mNotInterestedIds) {
+                if (idx++ > 0) ni.append(',');
+                ni.append(id);
+            }
             mPrefs.setData(PREF_KEY, Helpers.mergeData(
                     mBlockedKeywordsRaw,
                     mBedtimeMaxDurationMs,
                     mHideHomeMixes,
                     mPlaylistContentFilter,
-                    mWatchLaterSortOrder
+                    mWatchLaterSortOrder,
+                    mMaxAgeDays,
+                    mHideAiLabeled,
+                    mHideShortsEverywhere,
+                    ni.toString()
             ));
         }
         onDataChange();

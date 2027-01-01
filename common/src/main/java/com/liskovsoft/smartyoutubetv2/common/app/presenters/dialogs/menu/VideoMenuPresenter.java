@@ -228,6 +228,39 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         if (mVideo == null || (!mVideo.hasVideo() && !mVideo.hasChannel())) {
             return;
         }
+        if (mVideo.hasVideo()) {
+            mDialogPresenter.appendSingleButton(
+                    UiOptionItem.from(getContext().getString(R.string.player_play_audio_only), optionItem -> {
+                        com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData.instance(getContext())
+                                .setAudioOnlyModeEnabled(true);
+                        mDialogPresenter.closeDialog();
+                        com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter.instance(getContext())
+                                .openVideo(mVideo);
+                    })
+            );
+            // 1-click "Block word from title" picker (Feed Hygiene 2.0)
+            java.util.List<String> words = com.liskovsoft.smartyoutubetv2.common.prefs.FeedHygieneData
+                    .instance(getContext()).extractBlockableWords(mVideo.getTitle());
+            if (!words.isEmpty()) {
+                mDialogPresenter.appendSingleButton(
+                        UiOptionItem.from(getContext().getString(R.string.feed_hygiene_block_word_title), optionItem -> {
+                            AppDialogPresenter picker = AppDialogPresenter.instance(getContext());
+                            java.util.List<OptionItem> wordOpts = new java.util.ArrayList<>(words.size());
+                            for (final String w : words) {
+                                wordOpts.add(UiOptionItem.from(w, opt -> {
+                                    com.liskovsoft.smartyoutubetv2.common.prefs.FeedHygieneData.instance(getContext())
+                                            .addBlockedKeyword(w);
+                                    MessageHelpers.showMessage(getContext(),
+                                            getContext().getString(R.string.feed_hygiene_blocked_added, w));
+                                    picker.closeDialog();
+                                }));
+                            }
+                            picker.appendStringsCategory(getContext().getString(R.string.feed_hygiene_block_word_title), wordOpts);
+                            picker.showDialog(getContext().getString(R.string.feed_hygiene_block_word_title));
+                        })
+                );
+            }
+        }
         mDialogPresenter.appendSingleButton(
                 UiOptionItem.from(getContext().getString(R.string.channel_rules), optionItem -> {
                     if (mVideo.channelId != null && !mVideo.channelId.isEmpty()) {
@@ -276,6 +309,19 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
                 subLabel,
                 opt -> rules.setRememberSubtitlesEnabled(channelId, opt.isSelected()),
                 rules.isRememberSubtitlesEnabled(channelId)));
+
+        com.liskovsoft.smartyoutubetv2.common.prefs.HomeRowComposerData homeComposer =
+                com.liskovsoft.smartyoutubetv2.common.prefs.HomeRowComposerData.instance(getContext());
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.custom_home_pin_channel),
+                opt -> {
+                    if (opt.isSelected()) {
+                        homeComposer.pinChannelRow(channelId, channelTitle);
+                    } else {
+                        homeComposer.unpinChannelRow(channelId);
+                    }
+                },
+                homeComposer.isChannelPinned(channelId)));
 
         String header = channelTitle != null && !channelTitle.isEmpty()
                 ? getContext().getString(R.string.channel_rules) + ": " + channelTitle
@@ -501,6 +547,10 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     private void removeSuggestedItemAndClose() {
+        if (mVideo != null && mVideo.videoId != null && getContext() != null) {
+            com.liskovsoft.smartyoutubetv2.common.prefs.FeedHygieneData.instance(getContext())
+                    .markNotInterested(mVideo.videoId);
+        }
         if (mCallback != null) {
             mCallback.onItemAction(mVideo, VideoMenuCallback.ACTION_REMOVE);
         } else {

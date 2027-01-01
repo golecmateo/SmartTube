@@ -950,20 +950,29 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private void appendCustomHomeRowsIfEnabled(BrowseSection section, AtomicInteger groupIndex) {
         HomeRowComposerData composer = HomeRowComposerData.instance(getContext());
-        if (!composer.hasAnyCustomHomeRow()) {
+        List<HomeRowComposerData.HomeRowSpec> rows = composer.getActiveOrderedRows();
+        if (rows.isEmpty()) {
             return;
         }
-        if (composer.isShowHistoryRow()) {
-            appendSingleCustomHomeRow(section, getContentService().getHistoryObserve(),
-                    getContext().getString(R.string.header_history), groupIndex);
-        }
-        if (composer.isShowSubscriptionsRow()) {
-            appendSingleCustomHomeRow(section, getContentService().getSubscriptionsObserve(),
-                    getContext().getString(R.string.header_subscriptions), groupIndex);
-        }
-        if (composer.isShowWatchLaterRow()) {
-            appendSingleCustomHomeRow(section, getContentService().getPlaylistsObserve(),
-                    getContext().getString(R.string.header_playlists), groupIndex);
+        for (int i = 0; i < rows.size(); i++) {
+            HomeRowComposerData.HomeRowSpec spec = rows.get(i);
+            if (HomeRowComposerData.ROW_HISTORY.equals(spec.id)) {
+                appendSingleCustomHomeRow(section, getContentService().getHistoryObserve(),
+                        getContext().getString(R.string.header_history), groupIndex);
+            } else if (HomeRowComposerData.ROW_SUBSCRIPTIONS.equals(spec.id)) {
+                appendSingleCustomHomeRow(section, getContentService().getSubscriptionsObserve(),
+                        getContext().getString(R.string.header_subscriptions), groupIndex);
+            } else if (HomeRowComposerData.ROW_WATCH_LATER.equals(spec.id)) {
+                appendSingleCustomHomeRow(section, getContentService().getPlaylistsObserve(),
+                        getContext().getString(R.string.header_playlists), groupIndex);
+            } else if (spec.isChannelRow()) {
+                Video channelVideo = new Video();
+                channelVideo.channelId = spec.channelId;
+                channelVideo.title = spec.title;
+                Observable<MediaGroup> uploads = ChannelUploadsPresenter.instance(getContext())
+                        .obtainUploadsObservable(channelVideo);
+                appendSingleCustomHomeRow(section, uploads, spec.title, groupIndex);
+            }
         }
     }
 
@@ -1010,8 +1019,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         final int sectionId = section != null ? section.getId() : -1;
         final boolean isHome = sectionId == MediaGroup.TYPE_HOME;
         final boolean isPlaylistSection = sectionId == MediaGroup.TYPE_USER_PLAYLISTS;
+        final boolean isShortsTab = sectionId == MediaGroup.TYPE_SHORTS;
         final boolean hasKeywords = hygiene.hasBlockedKeywords();
         final boolean hideMixes = isHome && hygiene.isHideHomeMixesEnabled();
+        final boolean hideShortsEverywhere = !isShortsTab && hygiene.isHideShortsEverywhereEnabled();
+        final boolean hideAi = hygiene.isHideAiLabeledEnabled();
         boolean hasWatchLater = false;
 
         for (int i = videos.size() - 1; i >= 0; i--) {
@@ -1021,6 +1033,24 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             }
             if ("WL".equals(v.playlistId)) {
                 hasWatchLater = true;
+            }
+            // Persistent "Not Interested" across every row (Home, Subs, Gaming, Music, Sports, etc.)
+            if (v.videoId != null && hygiene.isNotInterested(v.videoId)) {
+                videos.remove(i);
+                continue;
+            }
+            // #5392-safe Hide Shorts across all non-Shorts sections: strictly checks videoId != null so hybrid channels are never dropped.
+            if (hideShortsEverywhere && v.videoId != null && v.isShorts) {
+                videos.remove(i);
+                continue;
+            }
+            if (hideAi && FeedHygieneData.isAiLabeled(v)) {
+                videos.remove(i);
+                continue;
+            }
+            if (hygiene.isOlderThanMaxAge(v)) {
+                videos.remove(i);
+                continue;
             }
             if (hideMixes && FeedHygieneData.isHomeMix(v)) {
                 videos.remove(i);

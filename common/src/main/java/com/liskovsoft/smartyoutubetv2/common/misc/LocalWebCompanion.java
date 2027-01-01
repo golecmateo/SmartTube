@@ -141,6 +141,16 @@ public final class LocalWebCompanion {
             String kw = params.get("k");
             FeedHygieneData.instance(mContext).setBlockedKeywordsRaw(kw != null ? kw : "");
             statusMsg = "Saved blocked keywords";
+        } else if (path.endsWith("/backup")) {
+            byte[] zipBytes = buildPrefsBackupZip();
+            writeBinaryResponse(client.getOutputStream(), "application/zip",
+                    "smarttube_debloated_backup.zip", zipBytes);
+            return;
+        } else if (path.endsWith("/export-queue")) {
+            byte[] jsonBytes = buildQueueAndHygieneJson().getBytes(StandardCharsets.UTF_8);
+            writeBinaryResponse(client.getOutputStream(), "application/json; charset=utf-8",
+                    "smarttube_queue_export.json", jsonBytes);
+            return;
         } else if (path.endsWith("/style")) {
             CardStyleData style = CardStyleData.instance(mContext);
             try {
@@ -186,8 +196,74 @@ public final class LocalWebCompanion {
             sb.append("<option value=").append(i).append(style.getAccentIndex() == i ? " selected" : "")
               .append(">").append(ThemeTokens.ACCENT_NAMES[i]).append("</option>");
         }
-        sb.append("</select><button>Apply Style</button></form></body></html>");
+        sb.append("</select><button>Apply Style</button></form>")
+          .append("<form action='").append(base).append("/backup'><b>Backup &amp; Export (Direct to Phone)</b>")
+          .append("<button>Download Settings Backup (.zip)</button></form>")
+          .append("<form action='").append(base).append("/export-queue'>")
+          .append("<button>Export Queue &amp; Filters (.json)</button></form>")
+          .append("</body></html>");
         return sb.toString();
+    }
+
+    private byte[] buildPrefsBackupZip() {
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream(8192);
+        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(baos)) {
+            java.io.File prefsDir = new java.io.File(mContext.getApplicationInfo().dataDir, "shared_prefs");
+            java.io.File[] files = prefsDir.listFiles();
+            if (files != null) {
+                byte[] buf = new byte[4096];
+                for (java.io.File f : files) {
+                    if (!f.isFile() || f.length() > 2 * 1024 * 1024) continue;
+                    zos.putNextEntry(new java.util.zip.ZipEntry("shared_prefs/" + f.getName()));
+                    try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+                        int n;
+                        while ((n = fis.read(buf)) > 0) {
+                            zos.write(buf, 0, n);
+                        }
+                    }
+                    zos.closeEntry();
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return baos.toByteArray();
+    }
+
+    private String buildQueueAndHygieneJson() {
+        FeedHygieneData hygiene = FeedHygieneData.instance(mContext);
+        StringBuilder sb = new StringBuilder(1024);
+        sb.append("{\"blockedKeywords\":").append(jsonStr(hygiene.getBlockedKeywordsRaw()))
+          .append(",\"maxAgeDays\":").append(hygiene.getMaxAgeDays())
+          .append(",\"queue\":[");
+        java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.data.Video> queue =
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance().getAll();
+        if (queue != null) {
+            for (int i = 0; i < queue.size(); i++) {
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.Video v = queue.get(i);
+                if (v == null || v.videoId == null) continue;
+                if (i > 0) sb.append(',');
+                sb.append("{\"id\":").append(jsonStr(v.videoId))
+                  .append(",\"title\":").append(jsonStr(v.getTitle())).append('}');
+            }
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    private static String jsonStr(String s) {
+        if (s == null) return "\"\"";
+        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ") + "\"";
+    }
+
+    private static void writeBinaryResponse(OutputStream out, String contentType, String filename, byte[] bytes) throws IOException {
+        String header = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: " + contentType + "\r\n"
+                + "Content-Disposition: attachment; filename=\"" + filename + "\"\r\n"
+                + "Content-Length: " + bytes.length + "\r\n"
+                + "Connection: close\r\n\r\n";
+        out.write(header.getBytes(StandardCharsets.US_ASCII));
+        out.write(bytes);
+        out.flush();
     }
 
     private static void writeResponse(OutputStream out, String status, String contentType, String body) throws IOException {

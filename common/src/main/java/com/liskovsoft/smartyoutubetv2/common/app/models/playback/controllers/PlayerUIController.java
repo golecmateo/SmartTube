@@ -902,6 +902,26 @@ public class PlayerUIController extends BasePlayerController {
             return false;
         }
 
+        // Frame-by-frame stepping when paused: exact 1-frame forward/backward step on DPAD Left/Right.
+        if (getPlayerTweaksData().isFrameStepWhenPausedEnabled()
+                && !getPlayer().isPlaying()
+                && !getVideo().isLive
+                && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem vf = getPlayer().getVideoFormat();
+            float fps = (vf != null && vf.getFrameRate() >= 15f && vf.getFrameRate() <= 120f) ? vf.getFrameRate() : 30f;
+            long frameMs = Math.max(16L, Math.round(1_000.0 / fps));
+            long deltaMs = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? frameMs : -frameMs;
+            long durMs = getPlayer().getDurationMs();
+            long targetMs = Math.max(0L, getPlayer().getPositionMs() + deltaMs);
+            if (durMs > 0L && targetMs > durMs) {
+                targetMs = durMs;
+            }
+            getPlayer().setPositionMs(targetMs);
+            MessageHelpers.showMessage(getContext(),
+                    (deltaMs > 0 ? "+1 frame" : "-1 frame") + "  •  " + ServiceHelper.millisToTimeText(targetMs));
+            return true;
+        }
+
         // #5357: Minimal stealth seek pill on Left/Right without waking the full HUD or scrim.
         if (getPlayerTweaksData().isStealthSeekEnabled()
                 && !getVideo().belongsToShortsGroup()

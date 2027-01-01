@@ -266,7 +266,11 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
 
         if (mExoPlayerController != null && !Utils.isScreenOff(getActivity())) {
-            mExoPlayerController.setVideoEnabled(true);
+            boolean audioOnly = getPlayerTweaksData().isAudioOnlyModeEnabled();
+            mExoPlayerController.setVideoEnabled(!audioOnly);
+            if (audioOnly) {
+                showPreloadBackdrop(getVideo());
+            }
         }
 
         // NOTE: don't move this into another place! Multiple components rely on it.
@@ -707,6 +711,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     private void clearPreloadBackdrop() {
         if (getView() == null) {
+            return;
+        }
+        // Keep cached cover art displayed in Audio-Only mode while PlaybackFragment is active.
+        if (isResumed() && getPlayerTweaksData().isAudioOnlyModeEnabled()) {
             return;
         }
         ImageView backdrop = getView().findViewById(R.id.preload_thumbnail_backdrop);
