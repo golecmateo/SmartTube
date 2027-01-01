@@ -116,6 +116,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         );
         cardView.setBadgeColor(video.hasNewContent || video.isLive || video.isUpcoming ?
                 mBadgeRedColor : mBadgeBlackColor);
+        cardView.setMicroBadgeText(detectMicroBadge(video));
 
         cardView.setMainImageDimensions(mWidth, mHeight);
 
@@ -193,6 +194,25 @@ public class VideoCardPresenter extends LongClickPresenter {
      * when rendered inside a card <= 360px wide, cutting JPEG/WebP decode RAM & bandwidth ~3-5x while
      * preserving ClickbaitRemover frame variants (hq1/hq2/hq3) and non-video URLs untouched.
      */
+    /** Zero-allocation micro-badge detector for 4K / 8K / HDR cards (shown top-left on FlatVideoCardView). */
+    @Nullable
+    public static String detectMicroBadge(@Nullable Video video) {
+        if (video == null || video.isLive || video.isShorts) {
+            return null;
+        }
+        String t = video.getTitle();
+        if (t == null || t.isEmpty()) {
+            return null;
+        }
+        boolean hasHdr = t.contains("HDR");
+        boolean has8k = t.contains("8K") || t.contains("8k");
+        boolean has4k = t.contains("4K") || t.contains("4k") || t.contains("2160p");
+        if (has8k) return hasHdr ? "8K HDR" : "8K";
+        if (has4k) return hasHdr ? "4K HDR" : "4K";
+        if (hasHdr) return "HDR";
+        return null;
+    }
+
     @Nullable
     public static String canonicalizeCardThumbUrl(@Nullable String url, int cardWidthPx, int sdkInt) {
         if (url == null || cardWidthPx <= 0 || cardWidthPx > 360) {

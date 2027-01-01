@@ -1,0 +1,83 @@
+name: Build & Release SmartTube Debloated
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. latest or v33.08)'
+        required: true
+        default: 'latest'
+      changelog:
+        description: 'One-line release summary for smarttube_debloated.json'
+        required: false
+        default: 'SmartTube Debloated automated CI build'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Decode signing keystore (optional secret)
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > smarttubetv/release.keystore
+          cat <<EOF > smarttubetv/keystore.properties
+          storeFile=release.keystore
+          storePassword=${{ secrets.KEYSTORE_PASSWORD }}
+          keyAlias=${{ secrets.KEY_ALIAS }}
+          keyPassword=${{ secrets.KEY_PASSWORD }}
+          EOF
+
+      - name: Run SmartTube unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew :sharedutils:testDebugUnitTest :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest --parallel
+
+      - name: Assemble stbetaRelease split APKs
+        run: |
+          ./gradlew :smarttubetv:assembleStbetaRelease -x lintVitalStbetaRelease -x lintVitalAnalyzeStbetaRelease -x lintVitalReportStbetaRelease --parallel
+
+      - name: Generate smarttube_debloated.json & SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.inputs.release_tag || github.ref_name }}"
+          if ([string]::IsNullOrWhiteSpace($tag) -or $tag -eq "master") { $tag = "latest" }
+          ./scripts/generate_update_manifest.ps1 `
+            -Repo "${{ github.repository }}" `
+            -ReleaseTag $tag `
+            -Changelog @("${{ github.event.inputs.changelog || 'Automated GitHub Actions CI release' }}") `
+            -OutFile "smarttube_debloated.json"
+          $apkDir = "smarttubetv/build/outputs/apk/stbeta/release"
+          Get-ChildItem $apkDir -Filter "*.apk" | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          } | Set-Content -Encoding UTF8 "SHA256SUMS.txt"
+          Get-Content "SHA256SUMS.txt"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
+          name: "SmartTube Debloated (${{ github.event.inputs.release_tag || github.ref_name }})"
+          generate_release_notes: true
+          files: |
+            smarttubetv/build/outputs/apk/stbeta/release/*.apk
+            smarttube_debloated.json
+            SHA256SUMS.txt

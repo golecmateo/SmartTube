@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Clean modern telemetry / stats bar icon (replaces legacy bug PNG) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M5,19h2.5v-6H5V19zM10.75,19h2.5V5h-2.5V19zM16.5,19H19v-9.5h-2.5V19z" />
+</vector>

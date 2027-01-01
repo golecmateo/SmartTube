@@ -170,6 +170,8 @@ public class VideoStateController extends BasePlayerController {
         }
 
         applyLiveEdgeCatchup();
+        com.liskovsoft.smartyoutubetv2.common.misc.NextVideoPreStager.maybePreStageNext(
+                getVideo(), getPlayer().getPositionMs(), getPlayer().getDurationMs());
         checkSleepTimer();
     }
 

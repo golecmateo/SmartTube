@@ -841,6 +841,7 @@
     <string name="feed_hygiene_hide_shorts_everywhere">Hide Shorts everywhere (all sections)</string>
     <string name="feed_hygiene_clear_not_interested">Clear dismissed "Not interested" list</string>
     <string name="account_copy_settings_to">Copy current settings to account</string>
+    <string name="player_jump_most_replayed">Jump to Most Replayed peak</string>
     <plurals name="hours">
         <item quantity="one">%s hour</item>
         <item quantity="other">%s hours</item>

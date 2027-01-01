@@ -16,6 +16,18 @@ public class ChannelActivity extends LeanbackActivity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // Low-RAM Activities == 1 ScreenStateStack shedding: release hidden Channel View tree when entering Playback.
+        if (!isFinishing() && getViewManager().getTopView() == com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView.class) {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am != null && android.os.Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice()) {
+                finishReally();
+            }
+        }
+    }
+
+    @Override
     public void finishReally() {
         super.finishReally();
 

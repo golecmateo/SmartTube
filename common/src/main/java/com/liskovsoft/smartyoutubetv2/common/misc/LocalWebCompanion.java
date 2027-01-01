@@ -102,11 +102,18 @@ public final class LocalWebCompanion {
         if (parts.length < 2) {
             return;
         }
+        String method = parts[0];
         String fullPath = parts[1];
-        // Drain headers
+        int contentLength = 0;
         String header;
         while ((header = in.readLine()) != null && !header.isEmpty()) {
-            // consume
+            String low = header.toLowerCase(java.util.Locale.ROOT);
+            if (low.startsWith("content-length:")) {
+                try {
+                    contentLength = Integer.parseInt(header.substring(15).trim());
+                } catch (NumberFormatException ignored) {
+                }
+            }
         }
 
         int qIdx = fullPath.indexOf('?');
@@ -118,10 +125,33 @@ public final class LocalWebCompanion {
             return;
         }
 
+        if ("POST".equalsIgnoreCase(method) && path.endsWith("/restore")) {
+            // Two-way zero-server backup restore: accept raw .zip up to 4 MB uploaded from phone browser.
+            if (contentLength <= 0 || contentLength > 4 * 1024 * 1024) {
+                writeResponse(client.getOutputStream(), "400 Bad Request", "text/plain", "Invalid backup size");
+                return;
+            }
+            byte[] zipBytes = readRawBytes(client.getInputStream(), contentLength);
+            int restored = restorePrefsZip(zipBytes);
+            writeResponse(client.getOutputStream(), "200 OK", "text/plain; charset=utf-8",
+                    restored > 0 ? ("Restored " + restored + " settings files. Restart app to apply.") : "No valid settings found in ZIP.");
+            return;
+        }
+
         Map<String, String> params = parseQuery(query);
         String statusMsg = "";
 
-        if (path.endsWith("/search")) {
+        if (path.endsWith("/gist-push")) {
+            String pat = params.get("pat");
+            String gid = params.get("gid");
+            String outId = GistSyncManager.pushToGist(mContext, pat, gid);
+            statusMsg = outId != null ? ("Synced to private GitHub Gist: " + outId) : "GitHub Gist push failed (check token)";
+        } else if (path.endsWith("/gist-pull")) {
+            String pat = params.get("pat");
+            String gid = params.get("gid");
+            boolean ok = GistSyncManager.pullFromGist(mContext, pat, gid);
+            statusMsg = ok ? "Pulled settings from GitHub Gist! Restart app to refresh." : "GitHub Gist pull failed";
+        } else if (path.endsWith("/search")) {
             String q = params.get("q");
             if (q != null && !q.trim().isEmpty()) {
                 final String trimmed = q.trim();
@@ -197,12 +227,58 @@ public final class LocalWebCompanion {
               .append(">").append(ThemeTokens.ACCENT_NAMES[i]).append("</option>");
         }
         sb.append("</select><button>Apply Style</button></form>")
-          .append("<form action='").append(base).append("/backup'><b>Backup &amp; Export (Direct to Phone)</b>")
+          .append("<form action='").append(base).append("/backup'><b>Two-Way Backup &amp; Restore (Direct Phone Sync)</b>")
           .append("<button>Download Settings Backup (.zip)</button></form>")
+          .append("<form onsubmit='return false'><input type=file id=zf accept=.zip><button type=button onclick='uploadZip()'>Restore Backup (.zip) to TV</button><div id=rs></div></form>")
+          .append("<script>async function uploadZip(){const f=document.getElementById(\"zf\").files[0];if(!f)return;const r=await fetch(\"").append(base).append("/restore\",{method:\"POST\",body:await f.arrayBuffer()});document.getElementById(\"rs\").textContent=await r.text();}</script>")
           .append("<form action='").append(base).append("/export-queue'>")
           .append("<button>Export Queue &amp; Filters (.json)</button></form>")
+          .append("<form action='").append(base).append("/gist-push'><b>Private GitHub Gist Sync</b><input name=pat type=password placeholder='GitHub Token (gist scope)'><input name=gid placeholder='Existing Gist ID (optional)'><button>Push Settings to Gist</button></form>")
+          .append("<form action='").append(base).append("/gist-pull'><input name=pat type=password placeholder='GitHub Token (if private)'><input name=gid placeholder='Gist ID to pull'><button>Pull Settings from Gist</button></form>")
           .append("</body></html>");
         return sb.toString();
+    }
+
+    private static byte[] readRawBytes(java.io.InputStream is, int len) throws IOException {
+        byte[] buf = new byte[len];
+        int off = 0;
+        while (off < len) {
+            int n = is.read(buf, off, len - off);
+            if (n <= 0) break;
+            off += n;
+        }
+        return off == len ? buf : java.util.Arrays.copyOf(buf, off);
+    }
+
+    /** Safely extracts shared_prefs/*.xml from a backup ZIP with strict Zip-Slip path validation. */
+    public int restorePrefsZip(byte[] zipBytes) {
+        if (zipBytes == null || zipBytes.length == 0) return 0;
+        int count = 0;
+        java.io.File prefsDir = new java.io.File(mContext.getApplicationInfo().dataDir, "shared_prefs");
+        if (!prefsDir.exists()) prefsDir.mkdirs();
+        try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zipBytes))) {
+            java.util.zip.ZipEntry entry;
+            byte[] buf = new byte[4096];
+            while ((entry = zis.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (entry.isDirectory() || name == null || !name.endsWith(".xml") || name.contains("..")) {
+                    continue;
+                }
+                String baseName = name.substring(name.lastIndexOf('/') + 1);
+                if (baseName.isEmpty() || baseName.contains("\\")) continue;
+                java.io.File outFile = new java.io.File(prefsDir, baseName);
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                    int n;
+                    while ((n = zis.read(buf)) > 0) {
+                        fos.write(buf, 0, n);
+                    }
+                    fos.getFD().sync();
+                    count++;
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return count;
     }
 
     private byte[] buildPrefsBackupZip() {

@@ -415,11 +415,36 @@ public class SponsorBlockController extends BasePlayerController {
             wallDelayMs = ACTIVE_POLL_MS;
         } else {
             float speed = Math.max(0.25f, getPlayer().getSpeed());
-            long scaledMs = (long) (nextDelayMediaMs / speed);
+            // Pre-skip 180ms early so auto-skip jumps right before the sponsor frame decodes/renders.
+            long leadAdjustedMs = Math.max(0L, nextDelayMediaMs - 180L);
+            long scaledMs = (long) (leadAdjustedMs / speed);
             wallDelayMs = Math.max(MIN_WAIT_MS, Math.min(scaledMs, MAX_WAIT_MS));
         }
 
         Utils.postDelayed(mSegmentCheck, wallDelayMs);
+    }
+
+    /**
+     * Zero-Stall SponsorBlock Interval Coalescing: merges chained auto-skip segments separated by <= 1.5s
+     * into a single jump so back-to-back Sponsor + Self-Promo never triggers two separate seeks/stutters.
+     */
+    public static long coalesceAdjacentEndMs(long endMs, List<SponsorSegment> segments) {
+        if (segments == null || segments.isEmpty()) {
+            return endMs;
+        }
+        long mergedEnd = endMs;
+        boolean extended;
+        do {
+            extended = false;
+            for (int i = 0, n = segments.size(); i < n; i++) {
+                SponsorSegment s = segments.get(i);
+                if (s != null && s.getStartMs() <= mergedEnd + 1_500L && s.getEndMs() > mergedEnd) {
+                    mergedEnd = s.getEndMs();
+                    extended = true;
+                }
+            }
+        } while (extended);
+        return mergedEnd;
     }
 
     private boolean isPositionInsideSegment(long positionMs, SponsorSegment segment, boolean fullMatch) {
@@ -436,22 +461,24 @@ public class SponsorBlockController extends BasePlayerController {
     }
 
     private void simpleSkip(long skipPosMs) {
-        if (mLastSkipPosMs == skipPosMs) {
+        long targetMs = coalesceAdjacentEndMs(skipPosMs, mActiveSegments);
+        if (mLastSkipPosMs == targetMs) {
             return;
         }
 
-        setPositionMs(skipPosMs);
+        setPositionMs(targetMs);
         closeTransparentDialog();
     }
 
     private void messageSkip(long skipPosMs, String category) {
-        if (mLastSkipPosMs == skipPosMs) {
+        long targetMs = coalesceAdjacentEndMs(skipPosMs, mActiveSegments);
+        if (mLastSkipPosMs == targetMs) {
             return;
         }
 
         MessageHelpers.showMessage(getContext(),
                 String.format("%s: %s", getContext().getString(R.string.content_block_provider), getContext().getString(R.string.msg_skipping_segment, category)));
-        setPositionMs(skipPosMs);
+        setPositionMs(targetMs);
         closeTransparentDialog();
     }
 

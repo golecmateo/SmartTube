@@ -628,7 +628,9 @@ public class SuggestionsController extends BasePlayerController {
     private void appendChaptersIfNeeded(MediaItemMetadata mediaItemMetadata) {
         if (getPlayer() != null) {
             // #3920: Piggyback "Most Replayed" heatmap from existing /next response (0 extra calls).
-            getPlayer().setSeekBarHeatmap(mediaItemMetadata != null ? mediaItemMetadata.getHeatmap() : null);
+            float[] heatmap = mediaItemMetadata != null ? mediaItemMetadata.getHeatmap() : null;
+            com.liskovsoft.smartyoutubetv2.common.misc.NextVideoPreStager.setCurrentHeatmap(heatmap);
+            getPlayer().setSeekBarHeatmap(heatmap);
         }
         List<ChapterItem> chapters = mediaItemMetadata.getChapters();
         // #6721: Hide YouTube AI auto-chapters while keeping creator-authored description chapters.

@@ -818,6 +818,7 @@
     <string name="feed_hygiene_hide_shorts_everywhere">Shorts überall ausblenden (alle Bereiche)</string>
     <string name="feed_hygiene_clear_not_interested">„Kein Interesse“-Liste leeren</string>
     <string name="account_copy_settings_to">Aktuelle Einstellungen in Konto kopieren</string>
+    <string name="player_jump_most_replayed">Zum meistgespielten Höhepunkt springen</string>
     <plurals name="hours">
         <item quantity="one">%s Stunde</item>
         <item quantity="other">%s Stunden</item>

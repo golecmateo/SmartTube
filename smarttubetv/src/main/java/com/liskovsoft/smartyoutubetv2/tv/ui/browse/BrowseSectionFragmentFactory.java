@@ -211,7 +211,8 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
             }
         };
 
-        // Wait till the main fragment changed
-        Utils.postDelayed(mOnSectionSelected, 100);
+        // Debounce rapid sidebar scrolling (260ms) so gliding from Home to Settings never fires
+        // wasted network loads on every intermediate tab.
+        Utils.postDelayed(mOnSectionSelected, 260);
     }
 }

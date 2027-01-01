@@ -74,6 +74,24 @@ public final class QuickTogglesPresenter extends BasePresenter<Void> {
 
         dialog.appendCheckedCategory(ctx.getString(R.string.quick_toggles_title), toggles);
 
+        // 1-press Jump to "Most Replayed" Peak when playing a video with heatmap data
+        com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter pp =
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter.instance(ctx);
+        float[] curHeatmap = com.liskovsoft.smartyoutubetv2.common.misc.NextVideoPreStager.getCurrentHeatmap();
+        if (pp.getPlayer() != null && curHeatmap != null) {
+            long peakMs = com.liskovsoft.smartyoutubetv2.common.misc.NextVideoPreStager
+                    .findHeatmapPeakMs(curHeatmap, pp.getPlayer().getDurationMs());
+            if (peakMs > 0L) {
+                dialog.appendSingleButton(UiOptionItem.from(
+                        ctx.getString(R.string.player_jump_most_replayed) + " ("
+                                + com.liskovsoft.googlecommon.common.helpers.ServiceHelper.millisToTimeText(peakMs) + ")",
+                        o -> {
+                            pp.getPlayer().setPositionMs(peakMs);
+                            dialog.closeDialog();
+                        }));
+            }
+        }
+
         int dismissedCount = hygiene.getNotInterestedCount();
         if (dismissedCount > 0) {
             dialog.appendSingleButton(UiOptionItem.from(

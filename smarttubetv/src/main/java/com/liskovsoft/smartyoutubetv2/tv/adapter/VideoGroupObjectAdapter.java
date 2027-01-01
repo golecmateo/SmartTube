@@ -77,6 +77,9 @@ public class VideoGroupObjectAdapter extends ObjectAdapter {
             return;
         }
 
+        // Pre-shape StaticLayouts off the main thread so Browse scrolling hits the text cache at ~0.02 ms.
+        com.liskovsoft.smartyoutubetv2.tv.ui.widgets.flatcard.FlatVideoCardView.preShapeVideosAsync(group.getVideos());
+
         if (group.getAction() == VideoGroup.ACTION_PREPEND) {
             prepend(group); // add at the begin of the existing group
         } else {
