@@ -22,6 +22,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.VideoActionPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
+import com.liskovsoft.smartyoutubetv2.common.misc.NextVideoPreStager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.utils.MainFrontHandlerScheduler;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
@@ -651,7 +652,10 @@ public class VideoLoaderController extends BasePlayerController {
      * The formats fetched while the engine started, once. A reload of the video fetches them again.
      */
     private Observable<MediaItemFormatInfo> takeFormatInfoObserve(Video video) {
-        Observable<MediaItemFormatInfo> formats = MediaServiceManager.getFormatInfoObserveNow(video.videoId, null);
+        Observable<MediaItemFormatInfo> preStaged = NextVideoPreStager.consumePreStagedObserve(video.videoId);
+        Observable<MediaItemFormatInfo> formats = preStaged != null
+                ? preStaged
+                : MediaServiceManager.getFormatInfoObserveNow(video.videoId, null);
 
         // Delivered after the load returns, like a fetch: a prefetch that's done (e.g. its formats were cached) would otherwise reach
         // the player inside onEngineInitialized, before the other controllers have had theirs. At the front of the main thread's

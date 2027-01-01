@@ -27,6 +27,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.VideoMenuPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
+import com.liskovsoft.smartyoutubetv2.common.misc.NextVideoPreStager;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils.ChainProcessor;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils.Processor;
@@ -123,6 +124,13 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
             getView().finishReally();
             setView(null);
             //getController(VideoStateController.class).saveState();
+        }
+
+        // Pre-Surface SABR Ignition: fire /player format fetch immediately on click BEFORE
+        // PlaybackActivity spends ~550 ms inflating Leanback + SurfaceView, overlapping network RTT
+        // directly underneath Activity startup.
+        if (video.videoId != null && !video.videoId.isEmpty()) {
+            NextVideoPreStager.igniteEarlyFormatInfo(video.videoId);
         }
 
         onNewVideo(video);

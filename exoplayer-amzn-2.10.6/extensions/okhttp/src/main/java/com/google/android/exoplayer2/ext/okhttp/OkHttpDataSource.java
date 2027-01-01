@@ -65,6 +65,8 @@ public class OkHttpDataSource extends BaseDataSource implements HttpDataSource {
   private @Nullable DataSpec dataSpec;
   private @Nullable Response response;
   private @Nullable InputStream responseByteStream;
+  private @Nullable String cachedUrlString;
+  private @Nullable HttpUrl cachedHttpUrl;
   private boolean opened;
 
   private long bytesToSkip;
@@ -171,8 +173,12 @@ public class OkHttpDataSource extends BaseDataSource implements HttpDataSource {
     Request request = makeRequest(dataSpec);
     Response response;
     ResponseBody responseBody;
+    boolean isSabrPost =
+        dataSpec.httpMethod == DataSpec.HTTP_METHOD_POST
+            && dataSpec.httpBody != null
+            && dataSpec.httpBody.length > 0;
     try {
-      this.response = callFactory.newCall(request).execute();
+      this.response = HedgedSabrTransport.executeWithHedge(callFactory, request, isSabrPost);
       response = this.response;
       responseBody = Assertions.checkNotNull(response.body());
       responseByteStream = responseBody.byteStream();
@@ -279,10 +285,18 @@ public class OkHttpDataSource extends BaseDataSource implements HttpDataSource {
     long position = dataSpec.position;
     long length = dataSpec.length;
 
-    HttpUrl url = HttpUrl.parse(dataSpec.uri.toString());
-    if (url == null) {
-      throw new HttpDataSourceException(
-          "Malformed URL", dataSpec, HttpDataSourceException.TYPE_OPEN);
+    String uriString = dataSpec.uri.toString();
+    HttpUrl url;
+    if (uriString.equals(cachedUrlString) && cachedHttpUrl != null) {
+      url = cachedHttpUrl;
+    } else {
+      url = HttpUrl.parse(uriString);
+      if (url == null) {
+        throw new HttpDataSourceException(
+            "Malformed URL", dataSpec, HttpDataSourceException.TYPE_OPEN);
+      }
+      cachedUrlString = uriString;
+      cachedHttpUrl = url;
     }
 
     Request.Builder builder = new Request.Builder().url(url);

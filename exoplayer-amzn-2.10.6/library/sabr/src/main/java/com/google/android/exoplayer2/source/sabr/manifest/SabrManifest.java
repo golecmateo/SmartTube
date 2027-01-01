@@ -13,6 +13,7 @@ import com.google.android.exoplayer2.Format;
 import com.google.android.exoplayer2.offline.FilterableManifest;
 import com.google.android.exoplayer2.offline.StreamKey;
 import com.google.android.exoplayer2.source.sabr.GoogleVideoHosts;
+import com.google.android.exoplayer2.source.sabr.parser.SabrRequestTemplate;
 import com.google.android.exoplayer2.source.sabr.parser.SabrStream;
 import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrStreamError;
 import com.google.android.exoplayer2.source.sabr.parser.misc.EnabledTrackTypes;
@@ -132,6 +133,8 @@ public class SabrManifest implements FilterableManifest<SabrManifest> {
     private volatile String poToken;
     private final ClientInfo clientInfo;
     private final Map<Integer, SabrStream> sabrStreams;
+    // Per-track wire-level Protobuf templates (pre-serialize ~90% invariant fields once per session).
+    private final Map<Integer, SabrRequestTemplate> requestTemplates = new ConcurrentHashMap<>();
     private int sabrRequestNumber = -1;
     private final FormatSelector emptySelector;
     @Nullable private SessionRefresher sessionRefresher;
@@ -786,6 +789,96 @@ public class SabrManifest implements FilterableManifest<SabrManifest> {
             decodedUstreamerConfig = ByteString.copyFrom(Base64.decode(videoPlaybackUstreamerConfig, Base64.URL_SAFE));
         }
         return decodedUstreamerConfig;
+    }
+
+    public byte[] createVideoPlaybackAbrRequestBytes(int trackType, boolean isInit) {
+        return createVideoPlaybackAbrRequestBytes(trackType, isInit, C.TIME_UNSET, null);
+    }
+
+    public byte[] createVideoPlaybackAbrRequestBytes(int trackType, boolean isInit, long seekTimeUs) {
+        return createVideoPlaybackAbrRequestBytes(trackType, isInit, seekTimeUs, null);
+    }
+
+    public byte[] createLiveRequestAfterBytes(int trackType, MediaHeader lastSegment) {
+        return createVideoPlaybackAbrRequestBytes(trackType, false,
+                (lastSegment.getStartMs() + lastSegment.getDurationMs()) * 1_000L, lastSegment);
+    }
+
+    private byte[] createVideoPlaybackAbrRequestBytes(int trackType, boolean isInit, long seekTimeUs,
+                                                      @Nullable MediaHeader lastSegment) {
+        SabrStream activeStream = sabrStreams.get(trackType);
+        if (activeStream == null) {
+            throw new IllegalStateException("Active SabrStream not found for track type " + trackType);
+        }
+
+        Format selectedVideoFormat = getFormatSelector(C.TRACK_TYPE_VIDEO).getSelectedFormat();
+        Format selectedAudioFormat = getFormatSelector(C.TRACK_TYPE_AUDIO).getSelectedFormat();
+        int height = trackType == C.TRACK_TYPE_VIDEO && selectedVideoFormat != null
+                ? selectedVideoFormat.height : -1;
+        int bandwidthEstimate = trackType == C.TRACK_TYPE_VIDEO && selectedVideoFormat != null
+                ? selectedVideoFormat.bitrate : selectedAudioFormat != null ? selectedAudioFormat.bitrate : -1;
+
+        FormatId formatId = getFormatSelector(trackType).getSelectedFormatId();
+        long startTimeMs = isInit ? 0 : seekTimeUs != C.TIME_UNSET
+                ? seekTimeUs / 1_000 : activeStream.getSegmentStartTimeMs(formatId != null ? formatId.getItag() : -1);
+
+        ClientAbrState.Builder clientAbrStateBuilder = ClientAbrState.newBuilder()
+                .setSabrForceMaxNetworkInterruptionDurationMs(0)
+                .setPlaybackRate(1)
+                .setPlayerTimeMs(startTimeMs)
+                .setClientViewportIsFlexible(false)
+                .setBandwidthEstimate(bandwidthEstimate)
+                .setDrcEnabled(false)
+                .setEnabledTrackTypesBitfield(height != -1 ? EnabledTrackTypes.VIDEO_ONLY : EnabledTrackTypes.AUDIO_ONLY);
+
+        if (height != -1) {
+            clientAbrStateBuilder
+                    .setStickyResolution(height)
+                    .setLastManualSelectedResolution(height);
+        }
+        if (selectedAudioFormat != null && selectedAudioFormat.isVb) {
+            clientAbrStateBuilder.setEnableVoiceBoost(true);
+        }
+        if (trackType == C.TRACK_TYPE_AUDIO
+                && selectedAudioFormat != null
+                && selectedAudioFormat.metadata != null) {
+            for (int i = 0; i < selectedAudioFormat.metadata.length(); i++) {
+                if (selectedAudioFormat.metadata.get(i) instanceof SabrFormatMetadata) {
+                    String audioTrackId = ((SabrFormatMetadata)
+                            selectedAudioFormat.metadata.get(i)).audioTrackId;
+                    if (audioTrackId != null && !audioTrackId.isEmpty()) {
+                        clientAbrStateBuilder.setAudioTrackId(audioTrackId);
+                    }
+                }
+            }
+        }
+
+        ClientAbrState clientAbrState = clientAbrStateBuilder.build();
+        Pair<List<BufferedRange>, FormatId> bufferRanges = addBufferingInfoToAbrRequest(trackType, lastSegment);
+        List<FormatId> selectedFormats = createSelectedFormatIds(trackType);
+        if (isInit) {
+            selectedFormats.clear();
+        }
+        if (bufferRanges.second != null) {
+            selectedFormats.add(0, bufferRanges.second);
+        }
+
+        SabrRequestTemplate template = requestTemplates.get(trackType);
+        if (template == null) {
+            template = new SabrRequestTemplate();
+            requestTemplates.put(trackType, template);
+        }
+        synchronized (template) {
+            return template.encode(
+                    getDecodedUstreamerConfig(),
+                    getFormatSelector(C.TRACK_TYPE_VIDEO).formatIds,
+                    getFormatSelector(C.TRACK_TYPE_AUDIO).formatIds,
+                    getFormatSelector(C.TRACK_TYPE_TEXT).formatIds,
+                    selectedFormats,
+                    clientAbrState,
+                    bufferRanges.first,
+                    createStreamerContext(trackType));
+        }
     }
 
     public VideoPlaybackAbrRequest createVideoPlaybackAbrRequest(int trackType, boolean isInit) {

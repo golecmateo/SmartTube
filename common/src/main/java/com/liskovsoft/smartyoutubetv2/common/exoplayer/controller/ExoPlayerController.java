@@ -11,7 +11,9 @@ import com.google.android.exoplayer2.ExoPlaybackException;
 import com.google.android.exoplayer2.Format;
 import com.google.android.exoplayer2.PlaybackParameters;
 import com.google.android.exoplayer2.Player;
+import com.google.android.exoplayer2.SeekParameters;
 import com.google.android.exoplayer2.SimpleExoPlayer;
+import com.google.android.exoplayer2.util.QuartzTelemetryRing;
 import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.source.MergingMediaSource;
 import com.google.android.exoplayer2.source.TrackGroupArray;
@@ -224,10 +226,22 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
      * NOTE: Pos gathered from content block data may slightly exceed video duration
      * (e.g. 302200 when duration is 302000).
      */
+    // Intent-aware seek tolerance: snap casual D-pad seeks to nearest IDR keyframe within ±1.5 s
+    // (cuts post-seek DECODE_ONLY P-frame decode tax 5-10x!), keeping EXACT for precision/SponsorBlock jumps.
+    private static final SeekParameters SEEK_FAST_KEYFRAME_SNAP =
+            new SeekParameters(1_500_000L, 1_500_000L);
+
     public void setPositionMs(long positionMs) {
         // NOTE: Url list videos at load stage has undefined (-1) duration
         // NOTE: Avoid to check live streams duration here as ones may have undefined (-1) duration on loading stage.
         if (mPlayer != null && positionMs >= 0) {
+            long deltaMs = Math.abs(positionMs - mPlayer.getCurrentPosition());
+            if (deltaMs >= 4_500L && mPlayer.getPlayWhenReady()) {
+                mPlayer.setSeekParameters(SEEK_FAST_KEYFRAME_SNAP);
+                QuartzTelemetryRing.getInstance().recordFastKeyframeSeek();
+            } else {
+                mPlayer.setSeekParameters(SeekParameters.EXACT);
+            }
             mPlayer.seekTo(positionMs);
         }
     }

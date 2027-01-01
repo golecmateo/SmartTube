@@ -19,12 +19,14 @@ public class SabrMatroskaAdapter extends MatroskaExtractor {
     private final SabrExtractorInput extractorInput;
 
     public SabrMatroskaAdapter(SabrStream sabrStream) {
+        // SABR supplies segment timing out-of-band; skip WebM Cues seek overhead.
+        super(MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES);
         this.sabrStream = sabrStream;
         this.extractorInput = new SabrExtractorInput(sabrStream, true); // a live WebM segment is a whole WebM file
     }
 
     public SabrMatroskaAdapter(int flags, SabrStream sabrStream) {
-        super(flags);
+        super(flags | MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES);
         this.sabrStream = sabrStream;
         this.extractorInput = new SabrExtractorInput(sabrStream, true); // a live WebM segment is a whole WebM file
     }

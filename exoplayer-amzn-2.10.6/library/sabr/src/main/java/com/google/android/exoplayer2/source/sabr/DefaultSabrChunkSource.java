@@ -1166,7 +1166,7 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
                 return new DataSpec(
                         Uri.parse(manifest.getRequestUrl(trackType)),
                         DataSpec.HTTP_METHOD_POST,
-                        manifest.createLiveRequestAfter(trackType, before).toByteArray(),
+                        manifest.createLiveRequestAfterBytes(trackType, before),
                         0, 0, C.LENGTH_UNSET, null, 0, sabrHeaders);
             }, maxPrefetchBytes);
         }
@@ -1376,7 +1376,7 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
                 Uri.parse(manifest.getRequestUrl(trackType)),
                 DataSpec.HTTP_METHOD_POST,
                 //sabrStream.createVideoPlaybackAbrRequest(trackType, true).toByteArray(),
-                manifest.createVideoPlaybackAbrRequest(trackType, true).toByteArray(),
+                manifest.createVideoPlaybackAbrRequestBytes(trackType, true),
                 0, 0, C.LENGTH_UNSET,
                 //requestUri.start,
                 //requestUri.start,
@@ -1518,8 +1518,8 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
                 //segmentUri.resolveUri(baseUrl),
                 DataSpec.HTTP_METHOD_POST,
                 //sabrStream.createVideoPlaybackAbrRequest(trackType, false).toByteArray(),
-                manifest.createVideoPlaybackAbrRequest(trackType, false,
-                        seekTimeUs != C.TIME_UNSET ? seekTimeUs + presentationTimeOffsetUs : C.TIME_UNSET).toByteArray(),
+                manifest.createVideoPlaybackAbrRequestBytes(trackType, false,
+                        seekTimeUs != C.TIME_UNSET ? seekTimeUs + presentationTimeOffsetUs : C.TIME_UNSET),
                 0, 0, C.LENGTH_UNSET,
                 //segmentUri.start,
                 //segmentUri.start,

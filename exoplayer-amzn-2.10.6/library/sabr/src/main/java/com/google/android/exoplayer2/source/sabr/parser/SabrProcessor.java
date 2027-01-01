@@ -44,12 +44,14 @@ import com.google.android.exoplayer2.source.sabr.protos.videostreaming.StreamerC
 import com.google.android.exoplayer2.source.sabr.protos.videostreaming.StreamerContext.ClientInfo;
 import com.google.android.exoplayer2.source.sabr.protos.videostreaming.StreamerContext.SabrContext;
 import com.google.android.exoplayer2.source.sabr.protos.videostreaming.TimeRange;
+import com.google.android.exoplayer2.util.QuartzTelemetryRing;
 import com.google.protobuf.ByteString;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -71,7 +73,15 @@ public class SabrProcessor {
     private final boolean postLive;
     private final String videoId;
     private final long durationMs;
+    private static final int FAST_HEADER_TABLE_SIZE = 64; // power of 2
+    private static final int FAST_HEADER_TABLE_MASK = FAST_HEADER_TABLE_SIZE - 1;
+
     private final LongSparseArray<Segment> partialSegments;
+    // Direct-indexed Segment[64] fast table (1 array load, 0 binary search / 0 autoboxing per UMP part).
+    private final Segment[] fastSegments = new Segment[FAST_HEADER_TABLE_SIZE];
+    private final long[] fastSegmentIds = new long[FAST_HEADER_TABLE_SIZE];
+    @Nullable private String cachedPoTokenStr;
+    @Nullable private ByteString cachedPoTokenBytes;
     private final Map<FormatId, SelectedFormat> selectedFormats;
     private Status streamProtectionStatus;
     private boolean isLive;
@@ -134,6 +144,7 @@ public class SabrProcessor {
         selectedFormats = new HashMap<>();
 
         partialSegments = new LongSparseArray<>();
+        Arrays.fill(fastSegmentIds, -1L);
         totalDurationMs = NO_VALUE;
         sabrContextsToSend = new SparseBooleanArray();
         sabrContextUpdates = new SparseArray<>();
@@ -274,7 +285,8 @@ public class SabrProcessor {
                 mediaHeader.hasSequenceLmt() ? mediaHeader.getSequenceLmt() : NO_VALUE
         );
 
-        partialSegments.put(Utils.toLong(mediaHeader.getHeaderId()), segment);
+        long hdrId = Utils.toLong(mediaHeader.getHeaderId());
+        putPartialSegment(hdrId, segment);
 
         ProcessMediaHeaderResult result = new ProcessMediaHeaderResult();
 
@@ -302,7 +314,7 @@ public class SabrProcessor {
     }
 
     public ProcessMediaResult processMedia(long headerId, int contentLength, ExtractorInput data) throws IOException, InterruptedException {
-        Segment segment = partialSegments.get(headerId);
+        Segment segment = getPartialSegment(headerId);
         if (segment == null) {
             Log.e(TAG, "Header ID %s not found", headerId);
             throw new SabrStreamError(String.format("Header ID %s not found in partial segments", headerId));
@@ -335,13 +347,11 @@ public class SabrProcessor {
     }
 
     public ProcessMediaEndResult processMediaEnd(long headerId) {
-        int index = partialSegments.indexOfKey(headerId);
-        Segment segment = index >= 0 ? partialSegments.valueAt(index) : null;
+        Segment segment = removePartialSegment(headerId);
         if (segment == null) {
             Log.e(TAG, "Header ID %s not found", headerId);
             throw new SabrStreamError(String.format("Header ID %s not found in partial segments", headerId));
         }
-        partialSegments.removeAt(index);
 
         if (!segment.mediaHeader.getIsInitSeg()) {
             MediaHeader mediaHeader = segment.mediaHeader;
@@ -790,11 +800,58 @@ public class SabrProcessor {
                 .addAllSabrContexts(createSabrContexts())
                 .addAllUnsentSabrContexts(createUnsentSabrContexts());
 
-        if (poToken != null && !poToken.isEmpty()) {
-            builder.setPoToken(ByteString.copyFrom(Base64.decode(poToken, Base64.URL_SAFE)));
+        String token = poToken;
+        if (token != null && !token.isEmpty()) {
+            ByteString tokenBytes;
+            if (token.equals(cachedPoTokenStr) && cachedPoTokenBytes != null) {
+                tokenBytes = cachedPoTokenBytes;
+            } else {
+                tokenBytes = ByteString.copyFrom(Base64.decode(token, Base64.URL_SAFE));
+                cachedPoTokenStr = token;
+                cachedPoTokenBytes = tokenBytes;
+            }
+            builder.setPoToken(tokenBytes);
         }
 
         return builder.build();
+    }
+
+    private void putPartialSegment(long headerId, Segment segment) {
+        int slot = ((int) headerId) & FAST_HEADER_TABLE_MASK;
+        if (fastSegmentIds[slot] == -1L || fastSegmentIds[slot] == headerId) {
+            fastSegmentIds[slot] = headerId;
+            fastSegments[slot] = segment;
+        } else {
+            partialSegments.put(headerId, segment);
+        }
+    }
+
+    @Nullable
+    private Segment getPartialSegment(long headerId) {
+        int slot = ((int) headerId) & FAST_HEADER_TABLE_MASK;
+        if (fastSegmentIds[slot] == headerId) {
+            QuartzTelemetryRing.getInstance().recordSabrHeaderTableHit();
+            return fastSegments[slot];
+        }
+        return partialSegments.get(headerId);
+    }
+
+    @Nullable
+    private Segment removePartialSegment(long headerId) {
+        int slot = ((int) headerId) & FAST_HEADER_TABLE_MASK;
+        if (fastSegmentIds[slot] == headerId) {
+            Segment s = fastSegments[slot];
+            fastSegments[slot] = null;
+            fastSegmentIds[slot] = -1L;
+            return s;
+        }
+        int idx = partialSegments.indexOfKey(headerId);
+        if (idx >= 0) {
+            Segment s = partialSegments.valueAt(idx);
+            partialSegments.removeAt(idx);
+            return s;
+        }
+        return null;
     }
 
     private List<SabrContext> createSabrContexts() {
