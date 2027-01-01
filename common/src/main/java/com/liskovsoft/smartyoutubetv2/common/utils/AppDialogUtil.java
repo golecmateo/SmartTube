@@ -3,10 +3,17 @@ package com.liskovsoft.smartyoutubetv2.common.utils;
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.Build;
 import android.text.TextUtils;
+import android.view.Gravity;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 
@@ -166,10 +173,67 @@ public class AppDialogUtil {
                 UiOptionItem.from(context.getString(R.string.share_qr_link), optionItem -> {
                     dialogPresenter.closeDialog(); // pause bg video
                     if (video.videoId != null) {
-                        Utils.openLink(context, Utils.toQrCodeLink(
-                                Utils.convertToFullVideoUrl(video.videoId, positionSec == -1 ? Utils.toSec(video.getPositionMs()) : positionSec).toString()));
+                        String url = Utils.convertToFullVideoUrl(video.videoId, 0).toString();
+                        showLocalQrDialog(context, video.getTitle(), url);
                     }
                 }));
+
+        int resolvedSec = positionSec == -1 ? Utils.toSec(video.getPositionMs()) : positionSec;
+        if (resolvedSec > 0) {
+            // #3440: Dedicated 1-click timestamped QR share (?t=XXs).
+            dialogPresenter.appendSingleButton(
+                    UiOptionItem.from(context.getString(R.string.share_qr_timestamp), optionItem -> {
+                        dialogPresenter.closeDialog();
+                        if (video.videoId != null) {
+                            String url = Utils.convertToFullVideoUrl(video.videoId, resolvedSec).toString();
+                            showLocalQrDialog(context, video.getTitle(), url);
+                        }
+                    }));
+        }
+    }
+
+    /**
+     * Renders an offline local QR code dialog (#6247) and recycles the RGB_565 bitmap immediately on dismiss.
+     */
+    public static void showLocalQrDialog(Context context, String title, String url) {
+        if (context == null || TextUtils.isEmpty(url)) {
+            return;
+        }
+        Bitmap bmp = LocalQrCodeGenerator.renderBitmap(url, 320);
+        if (bmp == null) {
+            MessageHelpers.showMessage(context, url);
+            return;
+        }
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setGravity(Gravity.CENTER_HORIZONTAL);
+        int pad = (int) (20 * context.getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad, pad, pad);
+
+        ImageView img = new ImageView(context);
+        img.setImageBitmap(bmp);
+        container.addView(img, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView label = new TextView(context);
+        label.setText(url);
+        label.setTextColor(Color.WHITE);
+        label.setGravity(Gravity.CENTER_HORIZONTAL);
+        label.setPadding(0, pad / 2, 0, 0);
+        container.addView(label);
+
+        AlertDialog dialog = new AlertDialog.Builder(context)
+                .setTitle(title)
+                .setView(container)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        dialog.setOnDismissListener(d -> {
+            img.setImageDrawable(null);
+            if (!bmp.isRecycled()) {
+                bmp.recycle();
+            }
+        });
+        dialog.show();
     }
 
     public static OptionCategory createBackgroundPlaybackCategory(Context context, PlayerData playerData, GeneralData generalData) {
@@ -1098,6 +1162,10 @@ public class AppDialogUtil {
         List<OptionItem> options = new ArrayList<>();
 
         for (PlaylistInfo playlistInfo : playlistInfos) {
+            // #5903: Hide read-only auto-generated / subscribed mixes from "Add to Playlist" picker.
+            if (!isEditablePlaylist(playlistInfo)) {
+                continue;
+            }
             options.add(UiOptionItem.from(
                     playlistInfo.getTitle(),
                     (item) -> {
@@ -1112,6 +1180,18 @@ public class AppDialogUtil {
         }
 
         dialogPresenter.appendCheckedCategory(context.getString(R.string.dialog_add_to_playlist), options);
+    }
+
+    /** Returns false for non-editable auto-generated mixes/albums (#5903). */
+    public static boolean isEditablePlaylist(PlaylistInfo info) {
+        if (info == null) {
+            return false;
+        }
+        String id = info.getPlaylistId();
+        if (id == null || id.isEmpty()) {
+            return false;
+        }
+        return !id.startsWith("RD") && !id.startsWith("OLAK") && !"LL".equals(id);
     }
 
     private static void addRemoveFromPlaylist(Context context, Video video, VideoMenuCallback callback, String playlistId, boolean add) {

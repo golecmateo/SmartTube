@@ -1,14 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape>
+<!-- Two-stop cinematic player scrim (#6055): clear center 46%, dark top 22% & bottom 32% with 0 blur cost -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:gravity="top" android:height="158dp">
+        <shape android:shape="rectangle">
             <gradient
-                android:angle="90"
-                android:centerY="0.2"
-                android:startColor="#E6000000"
-                android:centerColor="#E6000000"
+                android:angle="270"
+                android:startColor="#BF000000"
                 android:endColor="#00000000"
                 android:type="linear" />
         </shape>
     </item>
-</selector>
+    <item android:gravity="bottom" android:height="230dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:startColor="#DF000000"
+                android:endColor="#00000000"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

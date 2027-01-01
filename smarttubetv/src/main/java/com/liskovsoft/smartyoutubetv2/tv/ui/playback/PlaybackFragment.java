@@ -3,6 +3,8 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 import android.media.session.PlaybackState;
 import android.os.Build.VERSION;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
@@ -13,6 +15,10 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewStub;
+import android.widget.ImageView;
+
+import com.bumptech.glide.Glide;
+import com.google.android.exoplayer2.video.VideoListener;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -125,6 +131,16 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private Boolean mIsControlsShownPreviously;
     private Video mPendingFocus;
     private String mSelectedVideoId;
+    private final Handler mHairlineHandler = new Handler(Looper.getMainLooper());
+    private final Runnable mHairlineUpdater = new Runnable() {
+        @Override
+        public void run() {
+            updateMinimalProgressHairline();
+            if (isAdded() && getPlayerTweaksData().isMinimalProgressHairlineEnabled() && !isOverlayShown()) {
+                mHairlineHandler.postDelayed(this, 2_000L);
+            }
+        }
+    };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -215,6 +231,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
      */
     @Override
     public void onStop() {
+        mHairlineHandler.removeCallbacks(mHairlineUpdater);
+        clearPreloadBackdrop();
         super.onStop();
 
         if (Util.SDK_INT > 23) {
@@ -496,6 +514,13 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         DefaultRenderersFactory renderersFactory = new CustomOverridesRenderersFactory(getContext());
         mPlayer = mPlayerInitializer.createPlayer(getContext(), renderersFactory, trackSelector);
+        mPlayer.addVideoListener(new VideoListener() {
+            @Override
+            public void onRenderedFirstFrame() {
+                // #6628: Immediately clear dimmed pre-load backdrop on Frame 0 (0 B retained, DEVICE HWC intact).
+                clearPreloadBackdrop();
+            }
+        });
 
         mExoPlayerController.setPlayer(mPlayer);
     }
@@ -550,7 +575,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         DateTimeView clock = getView().findViewById(R.id.global_time);
         clock.showDate(false);
+        clock.setAlpha(getPlayerTweaksData().getClockOpacityPercent() / 100f);
         clock.setVisibility(getPlayerData().isGlobalClockEnabled() ? View.VISIBLE : View.GONE);
+        syncClockHudOnlyVisibility(isOverlayShown());
     }
 
     private void initializeGlobalEndingTime() {
@@ -559,7 +586,86 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
 
         EndingTimeView endingTime = getView().findViewById(R.id.global_ending_time);
+        endingTime.setAlpha(getPlayerTweaksData().getClockOpacityPercent() / 100f);
         endingTime.setVisibility(getPlayerData().isGlobalEndingTimeEnabled() ? View.VISIBLE : View.GONE);
+        syncClockHudOnlyVisibility(isOverlayShown());
+    }
+
+    private void syncClockHudOnlyVisibility(boolean controlsVisible) {
+        if (getView() == null) {
+            return;
+        }
+        View overlay = getView().findViewById(R.id.player_overlay_wrapper);
+        if (overlay != null && getPlayerTweaksData().isClockHudOnlyEnabled()) {
+            overlay.setVisibility(controlsVisible ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void showPreloadBackdrop(Video video) {
+        if (getView() == null || getContext() == null || video == null) {
+            return;
+        }
+        ImageView backdrop = getView().findViewById(R.id.preload_thumbnail_backdrop);
+        if (backdrop == null) {
+            return;
+        }
+        String thumbUrl = VideoCardPresenter.canonicalizeCardThumbUrl(video.cardImageUrl, 320, VERSION.SDK_INT);
+        if (thumbUrl == null) {
+            thumbUrl = video.cardImageUrl;
+        }
+        if (thumbUrl == null) {
+            return;
+        }
+        backdrop.setVisibility(View.VISIBLE);
+        // #6628: Only retrieve already-cached thumbnail (0 network bytes, instant pre-load backdrop).
+        Glide.with(getContext())
+                .load(thumbUrl)
+                .onlyRetrieveFromCache(true)
+                .into(backdrop);
+    }
+
+    private void clearPreloadBackdrop() {
+        if (getView() == null) {
+            return;
+        }
+        ImageView backdrop = getView().findViewById(R.id.preload_thumbnail_backdrop);
+        if (backdrop != null && backdrop.getVisibility() != View.GONE) {
+            backdrop.setImageDrawable(null);
+            backdrop.setVisibility(View.GONE);
+        }
+    }
+
+    private void syncMinimalProgressHairline(boolean controlsVisible) {
+        mHairlineHandler.removeCallbacks(mHairlineUpdater);
+        if (getView() == null) {
+            return;
+        }
+        View track = getView().findViewById(R.id.minimal_progress_hairline_track);
+        View fill = getView().findViewById(R.id.minimal_progress_hairline);
+        if (track == null || fill == null) {
+            return;
+        }
+        boolean show = getPlayerTweaksData().isMinimalProgressHairlineEnabled() && !controlsVisible && !isInPIPMode();
+        track.setVisibility(show ? View.VISIBLE : View.GONE);
+        fill.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            updateMinimalProgressHairline();
+            mHairlineHandler.postDelayed(mHairlineUpdater, 2_000L);
+        }
+    }
+
+    private void updateMinimalProgressHairline() {
+        if (getView() == null || mExoPlayerController == null) {
+            return;
+        }
+        View fill = getView().findViewById(R.id.minimal_progress_hairline);
+        if (fill == null || fill.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        long dur = mExoPlayerController.getDurationMs();
+        long pos = mExoPlayerController.getPositionMs();
+        float ratio = dur > 0 ? Math.max(0f, Math.min(1f, (float) pos / (float) dur)) : 0f;
+        fill.setScaleX(ratio);
     }
 
     private void initializePixelRatio() {
@@ -855,7 +961,12 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void setVideo(Video video) {
+        Video prev = getVideo();
         mExoPlayerController.setVideo(video);
+
+        if (video != null && (prev == null || !Helpers.equals(prev.videoId, video.videoId))) {
+            showPreloadBackdrop(video);
+        }
 
         if (mPlayerGlue != null && video != null) {
             // Preserve player formatting
@@ -964,6 +1075,27 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         if (getView() != null) {
             LiveChatView liveChat = getView().findViewById(R.id.live_chat);
             liveChat.setChatReceiver(chatReceiver);
+            // #5953: Shrink video side-by-side when Live Chat opens so chat never occludes video.
+            View surfaceRoot = getView().findViewById(R.id.surface_root);
+            View chatWrapper = getView().findViewById(R.id.live_chat_wrapper);
+            if (surfaceRoot != null && chatWrapper != null
+                    && surfaceRoot.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) surfaceRoot.getLayoutParams();
+                int marginPx = (chatReceiver != null && getPlayerTweaksData().isChatSideBySideEnabled())
+                        ? (chatWrapper.getWidth() > 0 ? chatWrapper.getWidth() : chatWrapper.getLayoutParams().width)
+                        : 0;
+                if (marginPx < 0) {
+                    marginPx = 0;
+                }
+                boolean chatLeft = getPlayerTweaksData().isChatPlacedLeft();
+                int targetLeft = chatLeft ? marginPx : 0;
+                int targetRight = chatLeft ? 0 : marginPx;
+                if (lp.leftMargin != targetLeft || lp.rightMargin != targetRight) {
+                    lp.leftMargin = targetLeft;
+                    lp.rightMargin = targetRight;
+                    surfaceRoot.setLayoutParams(lp);
+                }
+            }
         }
     }
 
@@ -1289,6 +1421,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             mPlaybackPresenter.onControlsShown(true);
         }
 
+        syncClockHudOnlyVisibility(true);
+        syncMinimalProgressHairline(true);
         mIsControlsShownPreviously = true;
     }
 
@@ -1309,6 +1443,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             mPlaybackPresenter.onControlsShown(false);
         }
 
+        syncClockHudOnlyVisibility(false);
+        syncMinimalProgressHairline(false);
         mIsControlsShownPreviously = false;
     }
 
@@ -1645,6 +1781,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
      */
     @Override
     public void resetPlayerState() {
+        clearPreloadBackdrop();
         mExoPlayerController.resetPlayerState();
         // Hide last frame of the previous video
         showBackgroundColor(R.color.player_background);

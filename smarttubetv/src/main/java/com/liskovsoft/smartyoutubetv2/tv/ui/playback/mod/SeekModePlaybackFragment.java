@@ -67,6 +67,10 @@ public class SeekModePlaybackFragment extends EventsOverridePlaybackFragment {
                 mSeekUiClient2.onSeekFinished(cancelled);
             }
             setSeekMode(false);
+            // Fix #5616: auto-hide seek overlay immediately on confirm so video isn't occluded.
+            if (!cancelled) {
+                hideControlsOverlay(true);
+            }
         }
     };
 

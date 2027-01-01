@@ -42,6 +42,12 @@
     <color name="scheme_red_shelf_background_dark">#131313</color>
     <color name="scheme_red_card_background_dark">#36474f</color>
 
+    <!-- Red-AMOLED color scheme (#6108) -->
+    <color name="scheme_red_amoled_canvas">#000000</color>
+    <color name="scheme_red_amoled_surface">#121214</color>
+    <color name="scheme_red_amoled_focused">#1F1F24</color>
+    <color name="scheme_red_amoled_accent">#FF2A2A</color>
+
     <!-- Blue color scheme -->
     <color name="scheme_blue_background">#33B5E5</color>
     <color name="scheme_blue_background_dark">#207EA1</color>

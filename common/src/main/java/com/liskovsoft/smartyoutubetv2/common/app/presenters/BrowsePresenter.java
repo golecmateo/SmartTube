@@ -41,7 +41,10 @@ import com.liskovsoft.smartyoutubetv2.common.misc.BrowseProcessorManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.AccountChangeListener;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
+import com.liskovsoft.mediaserviceinterfaces.data.ItemGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.providers.channelgroup.ChannelGroupServiceWrapper;
 import com.liskovsoft.smartyoutubetv2.common.prefs.BlockedChannelData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
@@ -800,6 +803,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                             }
 
                             VideoGroup videoGroup = VideoGroup.from(baseGroup, mediaGroup);
+                            filterGroupedSubscriptionChannelsIfNeeded(section, videoGroup);
                             appendLocalHistory(videoGroup);
                             getView().updateSection(videoGroup);
                             mBrowseProcessor.process(videoGroup);
@@ -812,6 +816,47 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                         }, () -> handleLoadError(null));
 
         mActions.add(updateAction);
+    }
+
+    /**
+     * #3948: Exclude channels that belong to a user Subscription Group from the main Subscriptions feed
+     * via an O(1) HashSet lookup before items enter the adapter (also trims Browse RAM & Glide load).
+     */
+    private void filterGroupedSubscriptionChannelsIfNeeded(BrowseSection section, VideoGroup videoGroup) {
+        if (section == null || section.getId() != MediaGroup.TYPE_SUBSCRIPTIONS || videoGroup == null) {
+            return;
+        }
+        if (!PlayerTweaksData.instance(getContext()).isExcludeSubGroupChannelsEnabled()) {
+            return;
+        }
+        List<Video> videos = videoGroup.getVideos();
+        if (videos == null || videos.isEmpty()) {
+            return;
+        }
+        List<ItemGroup> groups = ChannelGroupServiceWrapper.instance(getContext()).getChannelGroups();
+        if (groups == null || groups.isEmpty()) {
+            return;
+        }
+        java.util.HashSet<String> groupedChannelIds = new java.util.HashSet<>();
+        for (ItemGroup g : groups) {
+            if (g == null || g.getItems() == null) {
+                continue;
+            }
+            for (ItemGroup.Item item : g.getItems()) {
+                if (item != null && item.getChannelId() != null) {
+                    groupedChannelIds.add(item.getChannelId());
+                }
+            }
+        }
+        if (groupedChannelIds.isEmpty()) {
+            return;
+        }
+        for (int i = videos.size() - 1; i >= 0; i--) {
+            Video v = videos.get(i);
+            if (v != null && v.channelId != null && groupedChannelIds.contains(v.channelId)) {
+                videos.remove(i);
+            }
+        }
     }
 
     private void continueGroup(VideoGroup group) {

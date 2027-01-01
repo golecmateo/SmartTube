@@ -71,8 +71,9 @@ public class PlayerUIController extends BasePlayerController {
             return;
         }
 
-        // Playing the video and dialog overlay isn't shown
-        if (getPlayer().isPlaying() && !getAppDialogPresenter().isDialogShown()) {
+        // Playing the video (or paused with #6141 auto-hide enabled) and dialog overlay isn't shown
+        if ((getPlayer().isPlaying() || getPlayerTweaksData().isHideHudWhilePausedEnabled())
+                && !getAppDialogPresenter().isDialogShown()) {
             if (getPlayer().isControlsShown()) { // don't hide when suggestions is shown
                 getPlayer().showOverlay(false);
                 mOverlayHideTimeMs = System.currentTimeMillis();
@@ -216,6 +217,22 @@ public class PlayerUIController extends BasePlayerController {
                             getContext().getString(R.string.subtitles_disabled)));
             settingsPresenter.showDialog();
         }));
+
+        // #6638: 1-click "Original (Video Language)" subtitle picker matching audio language (manual first).
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.subtitles_original_language), optionItem -> {
+                    FormatItem origSub = findOriginalLanguageSubtitle(
+                            getPlayer().getSubtitleFormats(), getPlayer().getAudioFormat());
+                    if (origSub != null) {
+                        enableSubtitleForChannel(true);
+                        getPlayer().setFormat(origSub);
+                        getPlayerData().setFormat(origSub);
+                        MessageHelpers.showMessage(getContext(), origSub.getLanguage());
+                    } else {
+                        MessageHelpers.showMessage(getContext(), R.string.subtitles_disabled);
+                    }
+                    settingsPresenter.closeDialog();
+                }));
 
         settingsPresenter.appendSingleButton(UiOptionItem.from(subtitlesAutoCategoryTitle, optionItem -> {
             List<FormatItem> subtitleFormats = getPlayer().getSubtitleFormats();
@@ -517,7 +534,8 @@ public class PlayerUIController extends BasePlayerController {
 
         String title = String.format("%s - %s", video.getTitleFull(), video.getAuthor());
 
-        dialogPresenter.appendLongTextCategory(title, UiOptionItem.from(description));
+        // #6398: Pin views, upload date & likes metadata header at the top of Description.
+        dialogPresenter.appendLongTextCategory(title, UiOptionItem.from(VideoMenuPresenter.formatDescriptionWithHeader(video, description)));
 
         dialogPresenter.showDialog(title);
     }
@@ -565,10 +583,84 @@ public class PlayerUIController extends BasePlayerController {
                 getContext(), getPlayerData(), () -> getPlayer().setRotationAngle(getPlayerData().getRotationAngle()));
 
         AppDialogPresenter settingsPresenter = getAppDialogPresenter();
+        // #5847: 1-click per-video quick aspect ratio cycle (Auto -> 4:3 -> 16:9 -> 21:9 -> Fill) without overwriting global default.
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.quick_aspect_ratio),
+                optionItem -> cycleQuickAspectRatio()));
         settingsPresenter.appendRadioCategory(videoAspectCategory.title, videoAspectCategory.options);
         settingsPresenter.appendRadioCategory(videoZoomCategory.title, videoZoomCategory.options);
         settingsPresenter.appendRadioCategory(videoRotateCategory.title, videoRotateCategory.options);
         settingsPresenter.showDialog(getContext().getString(R.string.video_aspect));
+    }
+
+    private int mSessionAspectStep = 0;
+
+    private void cycleQuickAspectRatio() {
+        if (getPlayer() == null) {
+            return;
+        }
+        mSessionAspectStep = (mSessionAspectStep + 1) % 5;
+        String label;
+        switch (mSessionAspectStep) {
+            case 1:
+                getPlayer().setResizeMode(PlayerData.RESIZE_MODE_DEFAULT);
+                getPlayer().setAspectRatio(PlayerData.ASPECT_RATIO_4_3);
+                label = "4:3";
+                break;
+            case 2:
+                getPlayer().setResizeMode(PlayerData.RESIZE_MODE_DEFAULT);
+                getPlayer().setAspectRatio(PlayerData.ASPECT_RATIO_16_9);
+                label = "16:9";
+                break;
+            case 3:
+                getPlayer().setResizeMode(PlayerData.RESIZE_MODE_DEFAULT);
+                getPlayer().setAspectRatio(PlayerData.ASPECT_RATIO_21_9);
+                label = "21:9";
+                break;
+            case 4:
+                getPlayer().setAspectRatio(PlayerData.ASPECT_RATIO_DEFAULT);
+                getPlayer().setResizeMode(PlayerData.RESIZE_MODE_FIT_WIDTH);
+                label = getContext().getString(R.string.video_zoom_fit_width);
+                break;
+            default:
+                getPlayer().setAspectRatio(PlayerData.ASPECT_RATIO_DEFAULT);
+                getPlayer().setResizeMode(PlayerData.RESIZE_MODE_DEFAULT);
+                label = getContext().getString(R.string.video_zoom_default);
+                break;
+        }
+        MessageHelpers.showMessage(getContext(), label);
+    }
+
+    public static FormatItem findOriginalLanguageSubtitle(List<FormatItem> subtitleFormats, FormatItem audioFormat) {
+        if (subtitleFormats == null || subtitleFormats.isEmpty()) {
+            return null;
+        }
+        String audioLang = audioFormat != null ? audioFormat.getLanguage() : null;
+        String baseLang = null;
+        if (audioLang != null && !audioLang.isEmpty()) {
+            int paren = audioLang.indexOf('(');
+            baseLang = (paren > 0 ? audioLang.substring(0, paren) : audioLang).trim().toLowerCase();
+        }
+        FormatItem autoFallback = null;
+        FormatItem anyManualFallback = null;
+        for (FormatItem item : subtitleFormats) {
+            if (item == null || item.isDefault() || item.getLanguage() == null) {
+                continue;
+            }
+            boolean isAuto = SubtitleTrack.isAuto(item.getLanguage());
+            if (!isAuto && anyManualFallback == null) {
+                anyManualFallback = item;
+            }
+            if (baseLang != null && !baseLang.isEmpty() && item.getLanguage().toLowerCase().startsWith(baseLang)) {
+                if (!isAuto) {
+                    return item;
+                }
+                if (autoFallback == null) {
+                    autoFallback = item;
+                }
+            }
+        }
+        return autoFallback != null ? autoFallback : anyManualFallback;
     }
 
     private void onPipClicked() {
@@ -798,8 +890,30 @@ public class PlayerUIController extends BasePlayerController {
     }
 
     private boolean handleLeftRightSkip(int keyCode) {
-        if (getPlayer() == null || getPlayer().isOverlayShown() || getVideo() == null ||
-                (getVideo().belongsToShortsGroup() && !getPlayerTweaksData().isQuickSkipShortsEnabled() ||
+        if (getPlayer() == null || getPlayer().isOverlayShown() || getVideo() == null) {
+            return false;
+        }
+
+        // #5357: Minimal stealth seek pill on Left/Right without waking the full HUD or scrim.
+        if (getPlayerTweaksData().isStealthSeekEnabled()
+                && !getVideo().belongsToShortsGroup()
+                && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            long stepMs = getPlayerData().getSeekIncrementMs();
+            long deltaMs = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? stepMs : -stepMs;
+            long durMs = getPlayer().getDurationMs();
+            long targetMs = Math.max(0L, getPlayer().getPositionMs() + deltaMs);
+            if (durMs > 0L && targetMs > durMs) {
+                targetMs = durMs;
+            }
+            getPlayer().setPositionMs(targetMs);
+            getController(VideoStateController.class).onSeekPositionChanged(targetMs);
+            String sign = deltaMs >= 0 ? "+" : "-";
+            long absSec = Math.abs(deltaMs) / 1_000L;
+            MessageHelpers.showMessage(getContext(), sign + absSec + "s  •  " + ServiceHelper.millisToTimeText(targetMs));
+            return true;
+        }
+
+        if ((getVideo().belongsToShortsGroup() && !getPlayerTweaksData().isQuickSkipShortsEnabled() ||
                 (!getVideo().belongsToShortsGroup() && !getPlayerTweaksData().isQuickSkipVideosEnabled()))) {
             return false;
         }

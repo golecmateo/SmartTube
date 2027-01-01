@@ -228,6 +228,22 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             return;
         }
 
+        // #5824: Direct 1-click "Remove from Watch Later" when inside Watch Later playlist.
+        if ("WL".equals(mVideo.playlistId)) {
+            mDialogPresenter.appendSingleButton(
+                    UiOptionItem.from(
+                            getContext().getString(R.string.remove_from_watch_later),
+                            optionItem -> {
+                                RxHelper.execute(mMediaItemService.removeFromPlaylistObserve("WL", mVideo.videoId));
+                                if (mCallback != null) {
+                                    mCallback.onItemAction(mVideo, VideoMenuCallback.ACTION_REMOVE_FROM_PLAYLIST);
+                                }
+                                mDialogPresenter.closeDialog();
+                            }
+                    ));
+            return;
+        }
+
         mDialogPresenter.appendSingleButton(
                 UiOptionItem.from(
                         getContext().getString(R.string.add_video_to_watch_later),
@@ -397,7 +413,8 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
                             // 1) Already watched this video
                             // 2) Don't like this video
                             List<FeedbackItem> items = reasons.getItems();
-                            if (skipReasons && items != null && items.size() == 2) {
+                            // #5956/#6046: Match >= 2 reasons so 1-click "Not Interested" always bypasses sub-dialog.
+                            if (skipReasons && items != null && items.size() >= 2) {
                                 // Don't like this video as the default action
                                 RxHelper.execute(mMediaItemService.markAsNotInterestedObserve(items.get(1).getToken()));
                             } else if (items != null) {
@@ -738,8 +755,34 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     private void showLongTextDialog(String description) {
-        mDialogPresenter.appendLongTextCategory(mVideo.getTitle(), UiOptionItem.from(description));
+        // #6398: Pin exact views / upload date / likes metadata header above description body.
+        String formatted = formatDescriptionWithHeader(mVideo, description);
+        mDialogPresenter.appendLongTextCategory(mVideo.getTitle(), UiOptionItem.from(formatted));
         mDialogPresenter.showDialog(mVideo.getTitle());
+    }
+
+    public static String formatDescriptionWithHeader(Video video, String description) {
+        if (video == null) {
+            return description != null ? description : "";
+        }
+        StringBuilder sb = new StringBuilder(description != null ? description.length() + 128 : 128);
+        CharSequence meta = video.getSecondTitleFull();
+        if (meta != null && meta.length() > 0) {
+            sb.append(meta);
+        }
+        if (video.likeCount != null && !video.likeCount.isEmpty()) {
+            if (sb.length() > 0) {
+                sb.append("  •  ");
+            }
+            sb.append(video.likeCount).append(" ").append(Helpers.THUMB_UP);
+        }
+        if (sb.length() > 0) {
+            sb.append("\n\n");
+        }
+        if (description != null) {
+            sb.append(description);
+        }
+        return sb.toString();
     }
 
     private void appendSubscribeButton() {

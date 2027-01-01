@@ -112,6 +112,15 @@ public class PlayerTweaksData implements ProfileChangeListener {
     private boolean mIsSuggestionsHorizontallyScrolled;
     private boolean mIsQueueRespectsPlaybackMode;
     private boolean mIsLiveEdgeEnabled;
+    private boolean mIsHideHudWhilePausedEnabled;
+    private boolean mIsStealthSeekEnabled;
+    private boolean mIsClockHudOnlyEnabled;
+    private int mClockOpacityPercent;
+    private boolean mIsMinimalProgressHairlineEnabled;
+    private boolean mIsHideAutoChaptersEnabled;
+    private boolean mIsExcludeSubGroupChannelsEnabled;
+    private boolean mIsSlimIconRailEnabled;
+    private boolean mIsChatSideBySideEnabled;
     private final Runnable mPersistDataInt = this::persistDataInt;
 
     private PlayerTweaksData(Context context) {
@@ -715,6 +724,87 @@ public class PlayerTweaksData implements ProfileChangeListener {
         persistData();
     }
 
+    public boolean isHideHudWhilePausedEnabled() {
+        return mIsHideHudWhilePausedEnabled;
+    }
+
+    public void setHideHudWhilePausedEnabled(boolean enable) {
+        mIsHideHudWhilePausedEnabled = enable;
+        persistData();
+    }
+
+    public boolean isStealthSeekEnabled() {
+        return mIsStealthSeekEnabled;
+    }
+
+    public void setStealthSeekEnabled(boolean enable) {
+        mIsStealthSeekEnabled = enable;
+        persistData();
+    }
+
+    public boolean isClockHudOnlyEnabled() {
+        return mIsClockHudOnlyEnabled;
+    }
+
+    public void setClockHudOnlyEnabled(boolean enable) {
+        mIsClockHudOnlyEnabled = enable;
+        persistData();
+    }
+
+    public int getClockOpacityPercent() {
+        return mClockOpacityPercent > 0 ? mClockOpacityPercent : 75;
+    }
+
+    public void setClockOpacityPercent(int percent) {
+        mClockOpacityPercent = Math.max(20, Math.min(100, percent));
+        persistData();
+    }
+
+    public boolean isMinimalProgressHairlineEnabled() {
+        return mIsMinimalProgressHairlineEnabled;
+    }
+
+    public void setMinimalProgressHairlineEnabled(boolean enable) {
+        mIsMinimalProgressHairlineEnabled = enable;
+        persistData();
+    }
+
+    public boolean isHideAutoChaptersEnabled() {
+        return mIsHideAutoChaptersEnabled;
+    }
+
+    public void setHideAutoChaptersEnabled(boolean enable) {
+        mIsHideAutoChaptersEnabled = enable;
+        persistData();
+    }
+
+    public boolean isExcludeSubGroupChannelsEnabled() {
+        return mIsExcludeSubGroupChannelsEnabled;
+    }
+
+    public void setExcludeSubGroupChannelsEnabled(boolean enable) {
+        mIsExcludeSubGroupChannelsEnabled = enable;
+        persistData();
+    }
+
+    public boolean isSlimIconRailEnabled() {
+        return mIsSlimIconRailEnabled;
+    }
+
+    public void setSlimIconRailEnabled(boolean enable) {
+        mIsSlimIconRailEnabled = enable;
+        persistData();
+    }
+
+    public boolean isChatSideBySideEnabled() {
+        return mIsChatSideBySideEnabled;
+    }
+
+    public void setChatSideBySideEnabled(boolean enable) {
+        mIsChatSideBySideEnabled = enable;
+        persistData();
+    }
+
     private void restoreData() {
         String data = mPrefs.getProfileData(VIDEO_PLAYER_TWEAKS_DATA);
 
@@ -790,6 +880,15 @@ public class PlayerTweaksData implements ProfileChangeListener {
         //mIsSabrLiveEnabled = Helpers.parseBoolean(split, 61, false);
         mIsLiveEdgeEnabled = Helpers.parseBoolean(split, 62, false);
         mIsQuickSkipChaptersEnabled = Helpers.parseBoolean(split, 63, false);
+        mIsHideHudWhilePausedEnabled = Helpers.parseBoolean(split, 64, false);
+        mIsStealthSeekEnabled = Helpers.parseBoolean(split, 65, false);
+        mIsClockHudOnlyEnabled = Helpers.parseBoolean(split, 66, false);
+        mClockOpacityPercent = Helpers.parseInt(split, 67, 75);
+        mIsMinimalProgressHairlineEnabled = Helpers.parseBoolean(split, 68, false);
+        mIsHideAutoChaptersEnabled = Helpers.parseBoolean(split, 69, false);
+        mIsExcludeSubGroupChannelsEnabled = Helpers.parseBoolean(split, 70, false);
+        mIsSlimIconRailEnabled = Helpers.parseBoolean(split, 71, false);
+        mIsChatSideBySideEnabled = Helpers.parseBoolean(split, 72, true);
 
         updateDefaultValues();
     }
@@ -818,7 +917,9 @@ public class PlayerTweaksData implements ProfileChangeListener {
                 mIsOculusQuestFixEnabled, null, mIsExtraLongSpeedListEnabled, mIsQuickSkipVideosEnabled, mIsNetworkErrorFixingDisabled, mIsCommentsPlacedLeft,
                 null, mIsAudioFocusEnabled, mIsDontResizeVideoToFitDialogEnabled, mIsSuggestionsHorizontallyScrolled,
                 mIsQuickSkipShortsAltEnabled, mIsQuickSkipVideosAltEnabled, mIsAudioTimeStretchingEnabled, mIsQueueRespectsPlaybackMode, null,
-                mIsLiveEdgeEnabled, mIsQuickSkipChaptersEnabled
+                mIsLiveEdgeEnabled, mIsQuickSkipChaptersEnabled, mIsHideHudWhilePausedEnabled, mIsStealthSeekEnabled,
+                mIsClockHudOnlyEnabled, mClockOpacityPercent, mIsMinimalProgressHairlineEnabled, mIsHideAutoChaptersEnabled,
+                mIsExcludeSubGroupChannelsEnabled, mIsSlimIconRailEnabled, mIsChatSideBySideEnabled
                 ));
     }
 

@@ -50,9 +50,12 @@ public class ComplexImageCardView extends ImageCardView {
         mTitleView = findViewById(R.id.title_text);
         mContentView = findViewById(R.id.content_text);
         if (mTitleView != null) {
+            mTitleView.setLineSpacing(0f, 1.12f);
             mEnableTitleMarquee = () -> ViewUtil.enableMarquee(mTitleView);
         }
         if (mContentView != null) {
+            // 10-foot typographic hierarchy (#5763): keep metadata visibly subordinate to title.
+            mContentView.setAlpha(0.78f);
             mEnableContentMarquee = () -> ViewUtil.enableMarquee(mContentView);
         }
     }
@@ -60,6 +63,9 @@ public class ComplexImageCardView extends ImageCardView {
     public void setInfoColors(int backgroundColor, int textColor) {
         if (mInfoField != null) {
             mInfoField.setBackgroundColor(backgroundColor);
+        }
+        if (mComplexImageView != null) {
+            mComplexImageView.setCornerMaskColor(backgroundColor);
         }
         if (mTitleView != null) {
             mTitleView.setTextColor(textColor);
@@ -124,6 +130,10 @@ public class ComplexImageCardView extends ImageCardView {
     @Override
     public void setSelected(boolean selected) {
         super.setSelected(selected);
+
+        if (mComplexImageView != null) {
+            mComplexImageView.setCardFocused(selected);
+        }
 
         if (mIsCardTextAutoScrollEnabled) {
             enableTitleAnimation(selected);

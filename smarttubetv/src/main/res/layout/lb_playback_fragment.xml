@@ -22,6 +22,34 @@
         <!-- Modified place for VideoSurfaceView -->
     </com.google.android.exoplayer2.ui.AspectRatioFrameLayout>
 
+    <!-- Dimmed pre-load thumbnail backdrop (#6628): immediately setImageDrawable(null) + GONE on first frame -->
+    <ImageView
+        android:id="@+id/preload_thumbnail_backdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:alpha="0.35"
+        android:visibility="gone"
+        android:contentDescription="@null"/>
+
+    <!-- Opt-in 2px minimal bottom progress hairline (#5942): 0.5 Hz update, 0 scrim -->
+    <View
+        android:id="@+id/minimal_progress_hairline_track"
+        android:layout_width="match_parent"
+        android:layout_height="2px"
+        android:layout_gravity="bottom"
+        android:background="#40FFFFFF"
+        android:visibility="gone"/>
+    <View
+        android:id="@+id/minimal_progress_hairline"
+        android:layout_width="match_parent"
+        android:layout_height="2px"
+        android:layout_gravity="bottom|left"
+        android:background="#FFE53935"
+        android:pivotX="0"
+        android:scaleX="0"
+        android:visibility="gone"/>
+
     <!-- MOD: fix subs width issues on vertical videos by placing subs outside of the aspect layout -->
     <!-- MOD: add subtitle padding -->
     <com.google.android.exoplayer2.ui.SubtitleView

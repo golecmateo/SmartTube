@@ -584,7 +584,8 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
         }
         setLastSpeed(speed);
         mSpeed = speed;
-        persistState();
+        // #6458: Zero-lag speed switching — apply immediately in RAM and debounce disk save (1.5s).
+        Utils.postDelayed(mPersistStateInt, 1_500);
     }
 
     public float getLastSpeed() {

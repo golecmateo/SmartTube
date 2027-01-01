@@ -248,4 +248,28 @@
         <item name="cardSelectedBackground">@color/card_selected_background_white_grey</item>
     </style>
     <!--  End Color scheme: Dark Blue (OLED)  -->
+
+    <!--  Color scheme: Red-AMOLED (#6108)  -->
+    <style name="App.Theme.Red.AMOLED.Browse" parent="App.Theme.DarkGrey.OLED.Browse">
+        <item name="android:windowBackground">@color/scheme_red_amoled_canvas</item>
+        <item name="shelfBackground">@color/scheme_red_amoled_canvas</item>
+        <item name="brandColor">@color/scheme_red_amoled_surface</item>
+        <item name="brandAccentColor">@color/scheme_red_amoled_accent</item>
+        <item name="cardDefaultBackground">@color/scheme_red_amoled_surface</item>
+        <item name="cardSelectedBackground">@color/scheme_red_amoled_focused</item>
+        <item name="android:colorAccent" tools:targetApi="21">@color/scheme_red_amoled_accent</item>
+    </style>
+    <style name="App.Theme.Red.AMOLED.Player" parent="App.Theme.DarkGrey.OLED.Player">
+        <item name="shelfBackground">@color/scheme_red_amoled_canvas</item>
+        <item name="cardDefaultBackground">@color/scheme_red_amoled_surface</item>
+        <item name="cardSelectedBackground">@color/scheme_red_amoled_focused</item>
+        <item name="playbackProgressPrimaryColor">@color/scheme_red_amoled_accent</item>
+        <item name="playbackControlsIconHighlightColor">@color/scheme_red_amoled_accent</item>
+        <item name="android:colorAccent" tools:targetApi="21">@color/scheme_red_amoled_accent</item>
+    </style>
+    <style name="App.Theme.Red.AMOLED.Preferences" parent="App.Theme.DarkGrey.Preferences">
+        <item name="android:colorPrimary" tools:targetApi="21">@color/scheme_red_amoled_surface</item>
+        <item name="android:colorAccent" tools:targetApi="21">@color/scheme_red_amoled_accent</item>
+    </style>
+    <!--  End Color scheme: Red-AMOLED  -->
 </resources>

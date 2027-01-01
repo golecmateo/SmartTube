@@ -493,7 +493,52 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
                 option -> mPlayerTweaksData.setSpeedButtonOldBehaviorEnabled(option.isSelected()),
                 mPlayerTweaksData.isSpeedButtonOldBehaviorEnabled()));
 
+        // Wave K1 10-foot UX polish toggles
+        options.add(UiOptionItem.from(getContext().getString(R.string.player_hide_hud_while_paused),
+                option -> mPlayerTweaksData.setHideHudWhilePausedEnabled(option.isSelected()),
+                mPlayerTweaksData.isHideHudWhilePausedEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.player_stealth_seek),
+                option -> mPlayerTweaksData.setStealthSeekEnabled(option.isSelected()),
+                mPlayerTweaksData.isStealthSeekEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.player_clock_hud_only),
+                option -> mPlayerTweaksData.setClockHudOnlyEnabled(option.isSelected()),
+                mPlayerTweaksData.isClockHudOnlyEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.player_minimal_progress_hairline),
+                option -> mPlayerTweaksData.setMinimalProgressHairlineEnabled(option.isSelected()),
+                mPlayerTweaksData.isMinimalProgressHairlineEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.player_chat_side_by_side),
+                option -> mPlayerTweaksData.setChatSideBySideEnabled(option.isSelected()),
+                mPlayerTweaksData.isChatSideBySideEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.player_hide_auto_chapters),
+                option -> mPlayerTweaksData.setHideAutoChaptersEnabled(option.isSelected()),
+                mPlayerTweaksData.isHideAutoChaptersEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.exclude_sub_group_channels),
+                option -> mPlayerTweaksData.setExcludeSubGroupChannelsEnabled(option.isSelected()),
+                mPlayerTweaksData.isExcludeSubGroupChannelsEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.ui_slim_icon_rail),
+                option -> {
+                    mPlayerTweaksData.setSlimIconRailEnabled(option.isSelected());
+                    mRestartApp = true;
+                },
+                mPlayerTweaksData.isSlimIconRailEnabled()));
+
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.player_other), options);
+
+        // #4895: Clock opacity presets (35% / 55% / 80% / 100%)
+        List<OptionItem> opacityOptions = new ArrayList<>();
+        for (int pct : new int[] {35, 55, 80, 100}) {
+            opacityOptions.add(UiOptionItem.from(pct + "%",
+                    option -> mPlayerTweaksData.setClockOpacityPercent(pct),
+                    mPlayerTweaksData.getClockOpacityPercent() == pct));
+        }
+        settingsPresenter.appendRadioCategory(getContext().getString(R.string.player_clock_opacity), opacityOptions);
     }
 
     private void appendDeveloperCategory(AppDialogPresenter settingsPresenter) {

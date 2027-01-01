@@ -567,12 +567,51 @@ public class SuggestionsController extends BasePlayerController {
     }
 
     private void appendChaptersIfNeeded(MediaItemMetadata mediaItemMetadata) {
-        mChapters = mediaItemMetadata.getChapters();
-        
+        List<ChapterItem> chapters = mediaItemMetadata.getChapters();
+        // #6721: Hide YouTube AI auto-chapters while keeping creator-authored description chapters.
+        if (chapters != null && getPlayerTweaksData().isHideAutoChaptersEnabled()
+                && !hasCreatorTimestampsInDescription(mediaItemMetadata.getDescription())) {
+            chapters = null;
+        }
+        mChapters = chapters;
+
         addChapterMarkersIfNeeded();
         appendChapterSuggestionsIfNeeded();
         startChapterNotificationServiceIfNeeded();
         focusCurrentChapter();
+    }
+
+    /**
+     * Zero-regex scan returning true iff the video description contains at least two timestamp
+     * markers (m:ss or h:mm:ss), indicating creator-authored chapters rather than AI auto-chapters.
+     */
+    public static boolean hasCreatorTimestampsInDescription(String description) {
+        if (description == null || description.length() < 8) {
+            return false;
+        }
+        int found = 0;
+        int len = description.length();
+        for (int i = 1; i < len - 2; i++) {
+            if (description.charAt(i) != ':') {
+                continue;
+            }
+            char prev = description.charAt(i - 1);
+            char next1 = description.charAt(i + 1);
+            char next2 = description.charAt(i + 2);
+            if (prev >= '0' && prev <= '9'
+                    && next1 >= '0' && next1 <= '5'
+                    && next2 >= '0' && next2 <= '9') {
+                // Ensure not inside an URL (e.g., https://) or middle of a 3+ digit sequence
+                boolean validEnd = (i + 3 >= len) || !(description.charAt(i + 3) >= '0' && description.charAt(i + 3) <= '9');
+                if (validEnd) {
+                    if (++found >= 2) {
+                        return true;
+                    }
+                    i += 2;
+                }
+            }
+        }
+        return false;
     }
 
     private void appendSectionPlaylistIfNeeded(Video video) {

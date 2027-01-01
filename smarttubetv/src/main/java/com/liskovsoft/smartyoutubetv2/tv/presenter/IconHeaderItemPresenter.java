@@ -21,6 +21,7 @@ import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.liskovsoft.sharedutils.mylogger.Log;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
@@ -82,6 +83,15 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
         TextView label = rootView.findViewById(R.id.header_label);
         if (label != null) {
             label.setText(headerItem.getName());
+            // #6618: Slim collapsible icon-only rail hides labels when unselected to expand card canvas.
+            if (PlayerTweaksData.instance(rootView.getContext()).isSlimIconRailEnabled()) {
+                label.setVisibility(rootView.hasFocus() ? View.VISIBLE : View.GONE);
+                rootView.setOnFocusChangeListener((v, hasFocus) ->
+                        label.setVisibility(hasFocus ? View.VISIBLE : View.GONE));
+            } else {
+                label.setVisibility(View.VISIBLE);
+                rootView.setOnFocusChangeListener(null);
+            }
         }
     }
 

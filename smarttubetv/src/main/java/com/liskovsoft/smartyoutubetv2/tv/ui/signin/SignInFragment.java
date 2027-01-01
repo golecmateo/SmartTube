@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.signin;
 
+import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -9,17 +10,12 @@ import androidx.core.content.ContextCompat;
 import androidx.leanback.app.GuidedStepSupportFragment;
 import androidx.leanback.widget.GuidanceStylist;
 import androidx.leanback.widget.GuidedAction;
-import com.bumptech.glide.Glide;
-import com.bumptech.glide.load.DataSource;
-import com.bumptech.glide.load.engine.GlideException;
-import com.bumptech.glide.request.RequestListener;
-import com.bumptech.glide.request.target.Target;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.SignInPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.SignInView;
+import com.liskovsoft.smartyoutubetv2.common.utils.LocalQrCodeGenerator;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.tv.R;
-import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 import java.util.List;
 
@@ -29,6 +25,7 @@ public class SignInFragment extends GuidedStepSupportFragment implements SignInV
     private static final int OPEN_BROWSER = 3;
     private SignInPresenter mSignInPresenter;
     private String mFullSignInUrl;
+    private Bitmap mQrBitmap;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -48,6 +45,10 @@ public class SignInFragment extends GuidedStepSupportFragment implements SignInV
     @Override
     public void onDestroy() {
         super.onDestroy();
+        if (mQrBitmap != null && !mQrBitmap.isRecycled()) {
+            mQrBitmap.recycle();
+            mQrBitmap = null;
+        }
         mSignInPresenter.onViewDestroyed();
     }
 
@@ -70,13 +71,16 @@ public class SignInFragment extends GuidedStepSupportFragment implements SignInV
 
         mFullSignInUrl = fullSignInUrl != null ? fullSignInUrl : signInUrl;
 
-        Glide.with(getContext())
-                .load(Utils.toQrCodeLink(mFullSignInUrl))
-                .placeholder(R.drawable.activate_account_qrcode)
-                .apply(ViewUtil.glideOptions())
-                .error(R.drawable.activate_account_qrcode)
-                .listener(mErrorListener)
-                .into(getGuidanceStylist().getIconView());
+        // #6247: Render OAuth sign-in QR completely offline (never send OAuth URL to external qrserver.com).
+        if (mQrBitmap != null && !mQrBitmap.isRecycled()) {
+            mQrBitmap.recycle();
+        }
+        mQrBitmap = LocalQrCodeGenerator.renderBitmap(mFullSignInUrl, 240);
+        if (mQrBitmap != null) {
+            getGuidanceStylist().getIconView().setImageBitmap(mQrBitmap);
+        } else {
+            getGuidanceStylist().getIconView().setImageResource(R.drawable.activate_account_qrcode);
+        }
 
         String description = getString(R.string.signin_view_description, signInUrl);
         int start = description.indexOf(signInUrl);
@@ -125,17 +129,4 @@ public class SignInFragment extends GuidedStepSupportFragment implements SignInV
             }
         }
     }
-
-    private final RequestListener<Drawable> mErrorListener = new RequestListener<Drawable>() {
-        @Override
-        public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Drawable> target, boolean isFirstResource) {
-            Log.e(TAG, "Glide load failed: " + e);
-            return false;
-        }
-
-        @Override
-        public boolean onResourceReady(Drawable resource, Object model, Target<Drawable> target, DataSource dataSource, boolean isFirstResource) {
-            return false;
-        }
-    };
 }

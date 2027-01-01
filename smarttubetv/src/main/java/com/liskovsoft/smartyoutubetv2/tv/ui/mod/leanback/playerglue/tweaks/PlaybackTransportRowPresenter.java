@@ -469,12 +469,16 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                     switch (keyCode) {
                         case KeyEvent.KEYCODE_DPAD_UP:
                         case KeyEvent.KEYCODE_DPAD_DOWN:
-                            if (!mInSeek) {
-                                setControlsMode(CONTROLS_MODE_FULL);
+                            if (mInSeek) {
+                                // Fix #6650: DPAD Up/Down exits seek-with-confirmation cleanly onto the toolbar without requiring BACK.
+                                if (keyEvent.getAction() == KeyEvent.ACTION_DOWN) {
+                                    stopSeek(false);
+                                    setControlsMode(CONTROLS_MODE_FULL);
+                                }
+                                return false;
                             }
-
-                            // eat DPAD UP/DOWN in seek mode
-                            return mInSeek;
+                            setControlsMode(CONTROLS_MODE_FULL);
+                            return false;
                         case KeyEvent.KEYCODE_DPAD_LEFT:
                         case KeyEvent.KEYCODE_MINUS:
                         case KeyEvent.KEYCODE_MEDIA_REWIND:

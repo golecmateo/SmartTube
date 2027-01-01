@@ -46,7 +46,10 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
     private static final String TAG = SearchTagsFragmentBase.class.getSimpleName();
     private static final int REQUEST_SPEECH = 0x00000010;
 
+    private static final int TAGS_PER_HISTORY_ROW = 6;
+    private static final int MAX_HISTORY_TAG_ROWS = 3;
     private TagAdapter mSearchTagsAdapter;
+    private final List<TagAdapter> mExtraTagAdapters = new ArrayList<>();
     //private ObjectAdapter mItemResultsAdapter;
     private ArrayObjectAdapter mResultsAdapter; // contains tags adapter and results adapter (see attachAdapter method)
     private ListRowPresenter mResultsPresenter;
@@ -196,6 +199,7 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
         mSearchTagsAdapter.setTag(query);
         mResultsAdapter.clear();
         mSearchTagsAdapter.clear();
+        mExtraTagAdapters.clear();
         performTagSearch(mSearchTagsAdapter);
     }
 
@@ -206,10 +210,29 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
 
         String query = adapter.getAdapterOptions().get(PaginationAdapter.KEY_TAG);
         mSearchTagsProvider.search(query, results -> {
-            adapter.addAllItems(results);
-            attachAdapter(0, adapter);
-            // Same suggestions in the keyboard
-            //displayCompletions(toCompletions(results));
+            if (results == null || results.isEmpty()) {
+                return;
+            }
+            // #5489: Wrap recent search history into up to 3 compact rows (6 per row) instead of one infinite strip.
+            boolean wrapMultiRow = (query == null || query.isEmpty()) && results.size() > TAGS_PER_HISTORY_ROW;
+            if (!wrapMultiRow) {
+                adapter.addAllItems(results);
+                attachAdapter(0, adapter);
+                return;
+            }
+            int total = results.size();
+            int rowCount = Math.min(MAX_HISTORY_TAG_ROWS, (total + TAGS_PER_HISTORY_ROW - 1) / TAGS_PER_HISTORY_ROW);
+            for (int r = 0; r < rowCount; r++) {
+                int start = r * TAGS_PER_HISTORY_ROW;
+                int end = (r == rowCount - 1) ? total : Math.min(total, start + TAGS_PER_HISTORY_ROW);
+                List<Tag> slice = results.subList(start, end);
+                TagAdapter rowAdapter = (r == 0) ? adapter : new TagAdapter(getContext(), mTagsPresenter, "");
+                if (r > 0) {
+                    mExtraTagAdapters.add(rowAdapter);
+                }
+                rowAdapter.addAllItems(slice);
+                attachAdapter(r, rowAdapter);
+            }
         });
     }
 
@@ -266,16 +289,48 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
     }
 
     protected void clearTags() {
-        if (containsAdapter(mSearchTagsAdapter)) {
-            detachAdapter(0);
+        for (int i = mExtraTagAdapters.size() - 1; i >= 0; i--) {
+            detachAdapterByRef(mExtraTagAdapters.get(i));
         }
+        mExtraTagAdapters.clear();
+        detachAdapterByRef(mSearchTagsAdapter);
     }
 
     protected void removeTag(Tag tag) {
-        if (containsAdapter(mSearchTagsAdapter)) {
-            mSearchTagsAdapter.remove(tag);
-            if (mSearchTagsAdapter.size() == 0) {
-                detachAdapter(0);
+        if (removeTagFromAdapter(mSearchTagsAdapter, tag)) {
+            return;
+        }
+        for (int i = 0; i < mExtraTagAdapters.size(); i++) {
+            TagAdapter extra = mExtraTagAdapters.get(i);
+            if (removeTagFromAdapter(extra, tag)) {
+                if (extra.size() == 0) {
+                    mExtraTagAdapters.remove(i);
+                }
+                return;
+            }
+        }
+    }
+
+    private boolean removeTagFromAdapter(TagAdapter adapter, Tag tag) {
+        if (containsAdapter(adapter) && adapter.indexOf(tag) >= 0) {
+            adapter.remove(tag);
+            if (adapter.size() == 0) {
+                detachAdapterByRef(adapter);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private void detachAdapterByRef(ObjectAdapter adapter) {
+        if (mResultsAdapter == null) {
+            return;
+        }
+        for (int i = 0; i < mResultsAdapter.size(); i++) {
+            ListRow row = (ListRow) mResultsAdapter.get(i);
+            if (row.getAdapter() == adapter) {
+                detachAdapter(i);
+                return;
             }
         }
     }
