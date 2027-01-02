@@ -1,6 +1,6 @@
-# QuartzTube Technical Documentation & Full Benchmarks
+# IMAGO Technical Documentation & Full Benchmarks
 
-This document covers the measured hardware telemetry, memory/CPU architecture, and **QuartzEngine** playback core internals behind **QuartzTube**.
+This document covers the measured hardware telemetry, memory/CPU architecture, and playback engine internals behind **IMAGO**.
 
 All optimizations are **100% general-purpose**, adapting automatically via `ActivityManager.isLowRamDevice()`, RAM thresholds, CPU feature detection, and Android API level checks. There are no device-specific hacks.
 
@@ -10,9 +10,9 @@ All optimizations are **100% general-purpose**, adapting automatically via `Acti
 
 Measured back-to-back on the exact same **935 MB RAM Android 14 TV (quad-core 1.35 GHz ARMv7, Mali-G31 GPU, `armeabi-v7a` APK)** playing the exact same **1080p60 SABR VP9** stream (`LXb3EKWsInQ`):
 
-| Metric | Stock SmartTube (`33.07`) | Electric Eel (`33.07.2`)* | **QuartzTube (`QuartzEngine`)** | Improvement |
+| Metric | Stock SmartTube (`33.07`) | Electric Eel (`33.07.2`)* | **IMAGO** | Improvement |
 |---|---:|---:|---:|---:|
-| **APK Size** (`armeabi-v7a` / `arm64-v8a`) | ~20 MB / ~22 MB | 33.39 MB / 42.09 MB | **17.13 MB / 18.62 MB** *(universal: 26.73 MB)* | 1.95x to 2.26x smaller than EE |
+| **APK Size** (`armeabi-v7a` / `arm64-v8a`) | ~20 MB / ~22 MB | 33.39 MB / 42.09 MB | **17.10 MB / 18.60 MB** *(universal: 26.71 MB)* | 1.95x to 2.26x smaller than EE |
 | **Cold Start** (`am start -W`) | 1,639 ms | 4,058 ms | **789 to 1,051 ms** | 1.6x to 2x faster than Stock, ~4x faster than EE |
 | **Browse Idle Memory** (`TOTAL PSS`) | ~220+ MB | 384.7 MB *(96.8 MB zRAM swap)* | **53.5 to 64.7 MB** *(0.66 to 0.73 MB swap)* | 3.4x to 4x less than Stock, ~6x to 7x less than EE |
 | **Browse Idle CPU** (steady) | 18.32% | 226.6% *(in-process WebView/V8)* | **0.20%** | 91x lower than Stock |
@@ -93,20 +93,20 @@ QuartzEngine[vsyncP99<=8192us(n=4035), bursts30Hz=284, omxBufHits=2843, halOutli
 ## 4. Building From Source
 
 ### Requirements
-- JDK 17 (Temurin or OpenJDK)
+- JDK 11 (Temurin or OpenJDK)
 - Android SDK (`compileSdkVersion` and build-tools matching `gradle.properties`)
 
 ### Build & Test Commands
 
 ```bash
-git clone --recursive https://github.com/golecmateo/QuartzTube.git
-cd QuartzTube
+git clone --recursive https://github.com/golecmateo/IMAGO.git
+cd IMAGO
 
-# Run unit tests across sharedutils, common (including Phase N/O/P suites), and smarttubetv
+# Run unit tests across sharedutils, common, and smarttubetv
 ./gradlew :sharedutils:testDebugUnitTest :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest
 
-# Assemble per-ABI split release APKs (QuartzTube_<version>_<abi>.apk)
-./gradlew :smarttubetv:assembleStbetaRelease -x lintVitalStbetaRelease
+# Assemble per-ABI split release APKs (IMAGO_<version>_<abi>.apk)
+./gradlew :smarttubetv:assembleStbetaRelease -x lintVitalStbetaRelease -x uploadCrashlyticsMappingFileStbetaRelease
 ```
 
 ### Low-RAM Build Machine Tip (6 to 8 GB Host RAM)

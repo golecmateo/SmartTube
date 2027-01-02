@@ -29,11 +29,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up JDK 17
+      - name: Set up JDK 11
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '11'
           cache: 'gradle'
 
       - name: Decode signing keystore (optional secret)
@@ -67,7 +67,7 @@ jobs:
             -Repo "${{ github.repository }}" `
             -ReleaseTag $tag `
             -Changelog @("${{ github.event.inputs.changelog || 'Automated GitHub Actions CI release' }}") `
-            -OutFile "quartztube.json"
+            -OutFile "imago.json"
           Get-ChildItem -Filter "*.apk" | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($_.Name)"
@@ -82,5 +82,5 @@ jobs:
           generate_release_notes: true
           files: |
             smarttubetv/build/outputs/apk/stbeta/release/*.apk
-            smarttubetv/build/outputs/apk/stbeta/release/quartztube.json
+            smarttubetv/build/outputs/apk/stbeta/release/imago.json
             smarttubetv/build/outputs/apk/stbeta/release/SHA256SUMS.txt

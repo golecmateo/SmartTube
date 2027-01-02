@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="smarttubetv/src/stbeta/res/mipmap-nodpi/app_banner.png" alt="QuartzTube" width="420" />
+  <img src="smarttubetv/src/stbeta/res/mipmap-nodpi/app_banner.png" alt="IMAGO" width="420" />
 </p>
 
-<h1 align="center">QuartzTube</h1>
+<h1 align="center">IMAGO</h1>
 
 <p align="center">
   <strong>A fast, lightweight, ad-free YouTube client for Android TV.</strong><br/>
-  Forked from SmartTube and rebuilt from the ground up for lower memory usage, lower CPU load, faster startup, and smooth 60 fps navigation on any TV.
+  Built for low memory usage, low CPU load, calm living-room navigation, and smooth 60 fps playback on any TV.
 </p>
 
 <p align="center">
-  <a href="https://github.com/golecmateo/QuartzTube/releases/latest"><strong>Download Latest APK</strong></a> ·
+  <a href="https://github.com/golecmateo/IMAGO/releases/latest"><strong>Download Latest APK</strong></a> ·
   <a href="#performance-at-a-glance">Performance</a> ·
   <a href="#features">Features</a> ·
   <a href="#how-to-install">How to Install</a> ·
@@ -19,11 +19,11 @@
 
 ---
 
-## What Is QuartzTube?
+## What Is IMAGO?
 
-Many Android TVs and streaming sticks only come with 1 GB to 2 GB of RAM and modest processors. Over time, regular YouTube apps can feel sluggish, stutter while scrolling, or take seconds to open.
+Many Android TVs and streaming sticks ship with only 1 GB to 2 GB of RAM and modest processors. Over time, regular TV video apps can feel sluggish, stutter while scrolling, or bury everyday actions behind walls of menus.
 
-**QuartzTube** is an open-source fork of [SmartTube](https://github.com/yuliskov/SmartTube) designed to feel instant and effortless on every Android TV, from budget 1 GB living-room TVs to modern 4K HDR streaming boxes. It keeps everything people love about SmartTube while drastically cutting down RAM and CPU usage, polishing the 10-foot TV interface, and adding thoughtful everyday features.
+**IMAGO** is an open-source fork of [SmartTube](https://github.com/yuliskov/SmartTube) engineered to feel instant, cohesive, and effortless on every Android TV, from budget 1 GB living-room TVs to modern 4K HDR streaming boxes. It keeps the power features people love while dramatically cutting RAM and CPU usage and rethinking the entire 10-foot TV interface from the ground up.
 
 ---
 
@@ -31,9 +31,9 @@ Many Android TVs and streaming sticks only come with 1 GB to 2 GB of RAM and mod
 
 Tested live on the exact same budget **935 MB RAM Android 14 TV** playing the exact same **1080p 60 fps** YouTube video:
 
-| Everyday Experience | Stock SmartTube | Electric Eel | **QuartzTube** |
+| Everyday Experience | Stock SmartTube | Electric Eel | **IMAGO** |
 |---|---:|---:|---:|
-| **Memory while browsing** | ~220 MB | 385 MB | **~55 MB** *(~4x to 7x less)* |
+| **Memory while browsing** | ~220 MB | 385 MB | **~54 to 65 MB** *(~4x to 7x less)* |
 | **Memory during 1080p60 video** | 226 MB | 451 MB | **~79 to 80 MB** *(~2.8x to 5.6x less)* |
 | **CPU load during 1080p60 video** | 136% | 73% | **~36%** *(3.8x lighter)* |
 | **App startup time** | 1.6 sec | 4.1 sec | **~0.8 to 1.0 sec** |
@@ -44,56 +44,53 @@ Want the full hardware breakdown, per-thread metrics, and engineering details? S
 
 ---
 
-## Powered by QuartzEngine
+## Smooth Playback Engine
 
-Under the hood, QuartzTube runs **QuartzEngine**, our heavily upgraded built-in video player engine. In plain terms, QuartzEngine makes videos play smoother and use far less battery and processor power:
+Under the hood, IMAGO runs a heavily upgraded built-in playback engine designed to keep video fluid while using far less memory and processor power:
 
-- **Silky 60 fps playback and steady audio sync:** Automatically filters out choppy TV audio-driver glitches, keeps frame pacing rock-steady, and avoids audible pops when pausing, seeking, or skipping sponsors.
+- **Silky 60 fps playback and steady audio sync:** Filters out choppy TV audio-driver glitches, keeps frame pacing rock-steady, and avoids audible pops when pausing, seeking, or skipping sponsors.
 - **Instant short rewinds:** Pressing back 5 seconds plays straight from memory without re-downloading from YouTube.
-- **Modern 4K TV ready:** Full support for modern AV1 HDR10/HDR10+, Dolby Vision (with automatic HDR fallback if your TV does not support Dolby Vision), and seamless refresh-rate switching on newer Android TVs.
+- **Modern 4K TV ready:** Supports modern AV1 HDR10/HDR10+, Dolby Vision (with automatic HDR fallback if your TV does not support Dolby Vision), and seamless refresh-rate switching on newer Android TVs.
 
 ---
 
 ## Features
 
-### Clean, Ad-Free Viewing
-- **No video ads & built-in SponsorBlock:** Automatically skips sponsor reads, intros, outros, and reminders with smooth, stall-free jumps. Also supports submitting and voting on SponsorBlock segments right from the player.
-- **Return YouTube Dislike & DeArrow:** See real dislike counts and clean, non-clickbait titles/thumbnails.
-- **No Google Services required:** Works with or without signing in, and supports multiple accounts (including 1-click settings copy between accounts).
+### Unified 10-Foot Living-Room Interface
+- **Grouped navigation & instant Settings access:** A calm 4-item sidebar (**Home**, **Discover** with category tabs, **My Library** with Subscriptions/Channels/History/Playlists/My Videos tabs that remember your last tab, and **Settings**), plus a dedicated **Settings** button right beside Search and Profile in the top bar.
+- **Cohesive matte-graphite design:** Uniform rounded drawers, subtle Cobalt Blue focus accents, crisp white thumbnail focus rings (or optional whole-card highlight), three card skins, 12 accent colors, and an optional Pure OLED Black canvas.
+- **Full-width Settings search & clean categories:** Search all settings from a single bar above a consolidated 9-category grid.
+- **Scannable icon-led context menus:** Long-press any video to see concise, icon-led quick actions and clean **Playlists**, **Channel options**, and **More options** submenus instead of a 20-line wall of text.
+- **Clean Player HUD & Reddit-style threaded comments:** Bold title + channel avatar/views/date header, inline pill counts right on Like, Dislike, and Comment buttons, a decluttered control bar with a `More` overflow sheet, and threaded comment cards with clean monochrome icons and reply indentation.
+- **Custom Home Screen & zero-reload Back:** Pin Continue Watching, Subscriptions, Watch Later, or favorite channels directly onto Home, reorder rows freely, and press Back from any video right to the exact card you left without reloading the page.
 
-### Modern Living-Room TV Interface
-- **Three built-in skins & 12 accent colors:** Switch between Modern Cardless (default), Classic Boxed, and Compact Dense layouts, plus a true Pure OLED Black mode and OLED-safe translucent clock.
-- **Custom Home Screen:** Pin Continue Watching, Subscriptions, Watch Later, or your favorite individual channels directly onto Home, and reorder every row freely.
-- **Crisp cards & fast browsing:** Clean 4K/8K/HDR badges, fast smooth scrolling, zero-flash sidebar navigation, and instant Back-to-Browse that returns right where you left off without reloading your feed.
+### Clean, Ad-Free Viewing
+- **No video ads & built-in SponsorBlock:** Automatically skips sponsor reads, intros, outros, and reminders with smooth, stall-free jumps, plus in-player segment voting and submission.
+- **Return YouTube Dislike & DeArrow:** Real dislike counts and clean, non-clickbait titles and thumbnails.
+- **No Google Services required:** Works with or without signing in, and supports multiple accounts (including 1-click settings copy between accounts).
 
 ### Smart Playback & Audio Controls
 - **Quick Toggles menu:** Reach Audio-Only mode, Late-Night Cinema Mode, AI Super-Resolution & AI-Dubbed Video Blocker, SponsorBlock, Frame-Stepping, Music-Only Autoplay, and Feed Filters in one press.
 - **Block AI-Upscaled & AI-Dubbed Video:** Automatically skips YouTube's server-upscaled AI Super-Resolution and AI-dubbed picture streams whenever native original video tracks are available.
-- **Gentle Sleep Timer Fade-Out:** Smoothly fades out audio and gently dims the screen over the final 30 seconds before pausing and letting your TV sleep (automatically restores full volume and brightness if you press any key).
+- **Gentle Sleep Timer Fade-Out:** Smoothly fades out audio and dims the screen over the final 30 seconds before pausing and letting your TV sleep.
 - **True Audio-Only Mode:** Turns off video decoding completely while displaying cover art, saving around 95% of bandwidth for podcasts and music.
-- **Most Replayed heatmap:** Visual wave above the seekbar showing the most replayed parts of a video, plus a 1-press Jump to Peak shortcut.
-- **Frame-by-Frame stepping:** Step forward or backward frame-by-frame with Left/Right while paused.
-- **Late-Night Cinema Mode & Per-Device Audio Sync:** Gently evens out loud explosions and quiet dialogue, and remembers separate audio-sync delays for your TV speakers, soundbar, and Bluetooth headphones.
-- **Dual Subtitles & cleaner captions:** Optional dual-language captions, profanity auto-mute, and TV safe-zone padding.
+- **Most Replayed heatmap & Frame-by-Frame stepping:** Visual wave above the seekbar with a 1-press Jump to Peak shortcut, plus Left/Right frame stepping when paused.
+- **Late-Night Cinema Mode & Per-Device Audio Sync:** Evens out loud explosions and quiet dialogue, and remembers separate audio delays for TV speakers, soundbars, and Bluetooth headphones.
 
-### Feed Hygiene & Channel Rules
-- **Filter out clutter:** Hide Shorts everywhere (without breaking channels that upload both), hide AI-labeled videos, hide videos older than 7/30/180/365 days, hide Home mixes, and 1-click block any word from a video title.
-- **Per-Channel Rules:** Long-press any video to lock original audio (stops YouTube AI auto-dubbing), whitelist a channel from SponsorBlock, skip DeArrow, or remember a subtitle language per channel.
-- **Interactive Queue & Watch Later cleanup:** Reorder your playback queue on the fly and automatically clear watched videos from Watch Later.
-
-### Phone Companion, Sync & Privacy
-- **Built-in LAN Phone Companion:** Open a temporary local webpage from your phone on the same Wi-Fi to type searches, send YouTube links, pick themes, edit blocked words, or download/upload `.zip` settings backups (uses zero memory when closed).
-- **Private GitHub Gist Sync:** Optional cross-device settings backup and sync using your own private Gist.
-- **Privacy first:** Sign-in QR codes are generated 100% offline on your TV (never sent to external websites), and in-app updates download directly from this GitHub repository.
+### Feed Hygiene, Companion & Privacy
+- **Filter out clutter:** Hide Shorts everywhere, hide AI-labeled videos, hide old videos, hide Home mixes, manage blocked channels easily, and 1-click block any word from a video title.
+- **Per-Channel Rules:** Lock original audio (stops YouTube AI auto-dubbing), whitelist a channel from SponsorBlock, skip DeArrow, or remember subtitles per channel.
+- **Built-in LAN Phone Companion & Private Gist Sync:** Optional temporary local webpage on your Wi-Fi for typing searches, sending links, picking themes, or managing backups (zero memory when closed), plus optional private GitHub Gist sync.
+- **Privacy first:** Sign-in QR codes are generated 100% offline on your TV, and in-app updates download directly from this GitHub repository.
 
 ---
 
 ## How to Install
 
-1. Open the [**Latest Release**](https://github.com/golecmateo/QuartzTube/releases/latest) page and download the APK for your TV:
-   - **`QuartzTube_..._armeabi-v7a.apk`** (recommended for most Android TVs, Fire TV Sticks, and Chromecast with Google TV)
-   - **`QuartzTube_..._arm64-v8a.apk`** (for 64-bit boxes like Nvidia Shield TV Pro and newer Android 12+ TV boxes)
-   - **`QuartzTube_..._universal.apk`** (works on any Android TV if you are not sure)
+1. Open the [**Latest Release**](https://github.com/golecmateo/IMAGO/releases/latest) page and download the APK for your TV:
+   - **`IMAGO_..._armeabi-v7a.apk`** (recommended for most Android TVs, Fire TV Sticks, and Chromecast with Google TV)
+   - **`IMAGO_..._arm64-v8a.apk`** (for 64-bit boxes like Nvidia Shield TV Pro and newer Android 12+ TV boxes)
+   - **`IMAGO_..._universal.apk`** (works on any Android TV if you are not sure)
 2. Sideload the APK onto your TV using **Downloader**, **Send Files to TV**, a USB drive, or `adb install -r <file>.apk`.
 3. Future updates can be installed directly inside the app via **Settings > About > Check for updates**.
 
@@ -101,7 +98,7 @@ Under the hood, QuartzTube runs **QuartzEngine**, our heavily upgraded built-in 
 
 ## Credits & License
 
-QuartzTube is built on top of **[SmartTube](https://github.com/yuliskov/SmartTube)** by [@yuliskov](https://github.com/yuliskov) and the open-source community.  
+IMAGO is built on top of **[SmartTube](https://github.com/yuliskov/SmartTube)** by [@yuliskov](https://github.com/yuliskov) and the open-source community.  
 For developers looking to build from source or read the deep engineering write-up, see **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 Licensed under the [GPL-3.0 License](LICENSE).

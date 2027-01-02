@@ -133,7 +133,7 @@ android {
             arch = arch != null ? arch : "universal"
 
             def newApkName = (flavor == "beta")
-                    ? sprintf("QuartzTube_%s_%s.apk", [version, arch])
+                    ? sprintf("IMAGO_%s_%s.apk", [version, arch])
                     : sprintf("%s_%s_%s_%s.apk", [project, flavor, version, arch])
 
             // gradle 4.6 migration
