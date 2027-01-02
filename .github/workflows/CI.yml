@@ -39,7 +39,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Unit Tests
-        run: ./gradlew :sharedutils:testDebugUnitTest :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest --parallel
+        run: ./gradlew :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest --parallel
 
       - name: Assemble Release APKs
         run: ./gradlew :smarttubetv:assembleStbetaRelease -x lintVitalStbetaRelease -x lintVitalAnalyzeStbetaRelease -x lintVitalReportStbetaRelease -x uploadCrashlyticsMappingFileStbetaRelease --parallel

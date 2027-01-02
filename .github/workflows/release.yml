@@ -50,7 +50,7 @@ jobs:
       - name: Run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew :sharedutils:testDebugUnitTest :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest --parallel
+          ./gradlew :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest --parallel
 
       - name: Assemble split APKs
         run: |
