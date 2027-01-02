@@ -44,7 +44,12 @@ public class SubtitleManager implements TextOutput, OnDataChange {
     private ProfanityMuteListener mProfanityMuteListener;
     private boolean mIsProfanityMuted;
     private final Runnable mSafetyUnmuteRunnable = () -> setProfanityMuted(false);
+    private final DualSubtitleComposer mDualComposer = new DualSubtitleComposer();
     private CharSequence subsBuffer;
+
+    public DualSubtitleComposer getDualComposer() {
+        return mDualComposer;
+    }
 
     public static class SubtitleStyle {
         public final int nameResId;
@@ -162,8 +167,9 @@ public class SubtitleManager implements TextOutput, OnDataChange {
         }
 
         if (mSubtitleView != null) {
+            List<Cue> composed = mDualComposer.compose(cues);
             boolean enhanced = mPlayerTweaksData != null && mPlayerTweaksData.isEnhancedCaptionsEnabled();
-            mSubtitleView.setCues(enhanced ? cues : forceCenterAlignment(cues));
+            mSubtitleView.setCues(enhanced ? composed : forceCenterAlignment(composed));
         }
     }
 

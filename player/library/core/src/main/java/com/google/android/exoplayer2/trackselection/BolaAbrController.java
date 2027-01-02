@@ -14,6 +14,7 @@ public final class BolaAbrController {
   private final double minBufferSec;
   private final double maxBufferSec;
   private final double gammaP;
+  private final HoltThroughputEstimator holtEstimator = new HoltThroughputEstimator();
   private double placeholderBufferSec;
 
   /**
@@ -99,13 +100,16 @@ public final class BolaAbrController {
       }
     }
 
-    // BOLA-O oscillation damping: when stepping up, cap step-up to measured sustainable throughput
+    // Holt double-exponential throughput forecast: anticipates downward Wi-Fi fades before buffer drains.
+    long forecastBps = measuredBps > 0L ? holtEstimator.updateAndForecast(measuredBps) : measuredBps;
+
+    // BOLA-O oscillation damping: when stepping up, cap step-up to forecasted sustainable throughput
     // (when known) so we never overshoot and bounce back down on the next segment.
     if (currentIndex >= 0
         && currentIndex < count
-        && measuredBps > 0
+        && forecastBps > 0
         && bitratesBps[bestIdx] > bitratesBps[currentIndex]) {
-      long safeBps = (long) (measuredBps * 0.85);
+      long safeBps = (long) (forecastBps * 0.85);
       if (bitratesBps[bestIdx] > safeBps) {
         int cappedIdx = currentIndex;
         int cappedBps = bitratesBps[currentIndex];

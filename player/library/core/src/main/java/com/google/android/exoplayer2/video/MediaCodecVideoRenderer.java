@@ -609,6 +609,9 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
 
   private void setSurface(Surface surface) throws ExoPlaybackException {
     if (surface == null) {
+      com.google.android.exoplayer2.mediacodec.WarmCodecPool.releaseAll();
+    }
+    if (surface == null) {
       // Use a dummy surface if possible.
       if (dummySurface != null) {
         surface = dummySurface;
@@ -722,6 +725,44 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
           : KEEP_CODEC_RESULT_YES_WITH_RECONFIGURATION;
     }
     return KEEP_CODEC_RESULT_NO;
+  }
+
+  @Override
+  protected boolean tryParkCodecForReuse(
+      MediaCodec codec, @Nullable MediaCodecInfo codecInfo, @Nullable Format codecFormat) {
+    if (Util.SDK_INT < 23
+        || codecInfo == null
+        || !codecInfo.adaptive
+        || codecNeedsSetOutputSurfaceWorkaround
+        || tunneling
+        || surface == null
+        || surface == dummySurface
+        || !surface.isValid()
+        || codecMaxValues == null) {
+      return false;
+    }
+    String mime = codecFormat != null ? codecFormat.sampleMimeType : codecInfo.mimeType;
+    return com.google.android.exoplayer2.mediacodec.WarmCodecPool.offer(
+        codec, codecInfo.name, mime, codecMaxValues.width, codecMaxValues.height, surface);
+  }
+
+  @Nullable
+  @Override
+  protected MediaCodec tryAcquireWarmCodec(MediaCodecInfo codecInfo, Format format) {
+    if (Util.SDK_INT < 23
+        || codecInfo == null
+        || !codecInfo.adaptive
+        || codecNeedsSetOutputSurfaceWorkaround
+        || tunneling
+        || surface == null
+        || surface == dummySurface
+        || !surface.isValid()) {
+      return null;
+    }
+    int w = format.width > 0 ? format.width : 1920;
+    int h = format.height > 0 ? format.height : 1080;
+    return com.google.android.exoplayer2.mediacodec.WarmCodecPool.acquire(
+        codecInfo.name, format.sampleMimeType, w, h, surface);
   }
 
   @CallSuper

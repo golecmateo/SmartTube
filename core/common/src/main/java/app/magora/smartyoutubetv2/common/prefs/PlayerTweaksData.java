@@ -130,6 +130,14 @@ public class PlayerTweaksData implements ProfileChangeListener {
     private boolean mIsFrameStepWhenPausedEnabled;
     private boolean mIsAutoplayMusicOnlyEnabled;
     private boolean mIsBlockAiVideoVariantsEnabled;
+    private boolean mIsLoudnessNormEnabled;
+    private boolean mIsSilenceAcceleratorEnabled;
+    private boolean mIsAmbientFocusGlowEnabled;
+    private static volatile boolean sAmbientFocusGlowEnabled;
+
+    public static boolean isAmbientFocusGlowLiveEnabled() {
+        return sAmbientFocusGlowEnabled;
+    }
     private final Runnable mPersistDataInt = this::persistDataInt;
 
     private PlayerTweaksData(Context context) {
@@ -897,6 +905,36 @@ public class PlayerTweaksData implements ProfileChangeListener {
         persistData();
     }
 
+    public boolean isLoudnessNormEnabled() {
+        return mIsLoudnessNormEnabled;
+    }
+
+    public void setLoudnessNormEnabled(boolean enable) {
+        mIsLoudnessNormEnabled = enable;
+        com.google.android.exoplayer2.audio.KWeightedLoudnessProcessor.setGlobalEnabled(enable);
+        persistData();
+    }
+
+    public boolean isSilenceAcceleratorEnabled() {
+        return mIsSilenceAcceleratorEnabled;
+    }
+
+    public void setSilenceAcceleratorEnabled(boolean enable) {
+        mIsSilenceAcceleratorEnabled = enable;
+        com.google.android.exoplayer2.audio.AdaptiveSilenceAccelerator.setGlobalEnabled(enable);
+        persistData();
+    }
+
+    public boolean isAmbientFocusGlowEnabled() {
+        return mIsAmbientFocusGlowEnabled;
+    }
+
+    public void setAmbientFocusGlowEnabled(boolean enable) {
+        mIsAmbientFocusGlowEnabled = enable;
+        sAmbientFocusGlowEnabled = enable;
+        persistData();
+    }
+
     private static void syncAiVideoBlockerFlag(boolean enable) {
         com.google.android.exoplayer2.source.sabr.manifest.SabrManifestParser.sBlockAiVideoVariants = enable;
         com.google.android.exoplayer2.source.dash.manifest.DashManifestParser2.sBlockAiVideoVariants = enable;
@@ -997,6 +1035,12 @@ public class PlayerTweaksData implements ProfileChangeListener {
         mIsAutoplayMusicOnlyEnabled = Helpers.parseBoolean(split, 80, false);
         mIsBlockAiVideoVariantsEnabled = Helpers.parseBoolean(split, 81, true);
         syncAiVideoBlockerFlag(mIsBlockAiVideoVariantsEnabled);
+        mIsLoudnessNormEnabled = Helpers.parseBoolean(split, 82, false);
+        com.google.android.exoplayer2.audio.KWeightedLoudnessProcessor.setGlobalEnabled(mIsLoudnessNormEnabled);
+        mIsSilenceAcceleratorEnabled = Helpers.parseBoolean(split, 83, false);
+        com.google.android.exoplayer2.audio.AdaptiveSilenceAccelerator.setGlobalEnabled(mIsSilenceAcceleratorEnabled);
+        mIsAmbientFocusGlowEnabled = Helpers.parseBoolean(split, 84, true);
+        sAmbientFocusGlowEnabled = mIsAmbientFocusGlowEnabled;
 
         updateDefaultValues();
     }
@@ -1031,7 +1075,8 @@ public class PlayerTweaksData implements ProfileChangeListener {
                 mIsAutoRemoveWatchLaterEnabled, mIsAutoMuteProfanityEnabled, mIsEnhancedCaptionsEnabled,
                 mIsSidebarGroupsCollapsed, mIsNightModeAudioEnabled,
                 mIsAudioOnlyModeEnabled, mIsFrameStepWhenPausedEnabled, mIsAutoplayMusicOnlyEnabled,
-                mIsBlockAiVideoVariantsEnabled
+                mIsBlockAiVideoVariantsEnabled, mIsLoudnessNormEnabled,
+                mIsSilenceAcceleratorEnabled, mIsAmbientFocusGlowEnabled
                 ));
     }
 

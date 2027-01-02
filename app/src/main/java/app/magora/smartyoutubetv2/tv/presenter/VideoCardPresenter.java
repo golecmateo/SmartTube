@@ -125,11 +125,27 @@ public class VideoCardPresenter extends LongClickPresenter {
             return;
         }
 
-        String thumbUrl = canonicalizeCardThumbUrl(
-                ClickbaitRemover.updateThumbnail(video, mThumbQuality), mWidth, VERSION.SDK_INT);
+        String rawThumbUrl = ClickbaitRemover.updateThumbnail(video, mThumbQuality);
+        // Shorts often use vertical oardefault/frame0 assets where /vi_webp/.../mqdefault.webp 404s.
+        String thumbUrl = video.isShorts
+                ? rawThumbUrl
+                : canonicalizeCardThumbUrl(rawThumbUrl, mWidth, VERSION.SDK_INT);
+
+        int fovealTier = app.magora.smartyoutubetv2.common.misc.FovealPriorityTracker.priorityTierFor(
+                video.getGroup() != null ? video.getGroup().getPosition() : 0,
+                video.getGroup() != null && video.getGroup().getVideos() != null ? video.getGroup().getVideos().indexOf(video) : 0);
+        com.bumptech.glide.Priority glidePriority =
+                fovealTier >= app.magora.smartyoutubetv2.common.misc.FovealPriorityTracker.TIER_IMMEDIATE
+                        ? com.bumptech.glide.Priority.IMMEDIATE
+                        : fovealTier == app.magora.smartyoutubetv2.common.misc.FovealPriorityTracker.TIER_HIGH
+                        ? com.bumptech.glide.Priority.HIGH
+                        : fovealTier == app.magora.smartyoutubetv2.common.misc.FovealPriorityTracker.TIER_NORMAL
+                        ? com.bumptech.glide.Priority.NORMAL
+                        : com.bumptech.glide.Priority.LOW;
 
         Glide.with(context)
                 .load(thumbUrl)
+                .priority(glidePriority)
                 .apply(ViewUtil.glideOptions())
                 .override(mWidth, mHeight)
                 // Cache raw compressed WebP/JPEG bytes (DiskCacheStrategy.DATA) — zero Bitmap.compress() CPU on eMMC.

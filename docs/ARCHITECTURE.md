@@ -1,6 +1,6 @@
 # MAGORA Technical Documentation & Full Benchmarks
 
-This document covers the measured hardware telemetry, monorepo architecture, data structures, and playback engine internals behind **MAGORA** (`app.magora.tv`, `v1.0.0`).
+This document covers the measured hardware telemetry, monorepo architecture, data structures, and playback engine internals behind **MAGORA** (`app.magora.tv`, `v1.1.0`).
 
 All optimizations are **100% general-purpose**, adapting automatically via `ActivityManager.isLowRamDevice()`, RAM thresholds, CPU feature detection, and Android API level checks. There are no device-specific hacks.
 
@@ -10,18 +10,18 @@ All optimizations are **100% general-purpose**, adapting automatically via `Acti
 
 Measured back-to-back on the exact same **935 MB RAM Android 14 TV (quad-core 1.35 GHz ARMv7, Mali-G31 GPU, `armeabi-v7a` APK)** playing the exact same **1080p60 SABR VP9** stream (`LXb3EKWsInQ`):
 
-| Metric | Stock SmartTube (`33.07`) | Electric Eel (`33.07.2`)* | **MAGORA (`v1.0.0`)** | Improvement |
+| Metric | Stock SmartTube (`33.07`) | Electric Eel (`33.07.2`)* | **MAGORA (`v1.1.0`)** | Improvement |
 |---|---:|---:|---:|---:|
-| **APK Size** (`armeabi-v7a` / `arm64-v8a`) | ~20 MB / ~22 MB | 33.39 MB / 42.09 MB | **15.46 MB / 16.95 MB** *(universal: 25.06 MB)* | 2.16x to 2.48x smaller than EE |
+| **APK Size** (`armeabi-v7a` / `arm64-v8a`) | ~20 MB / ~22 MB | 33.39 MB / 42.09 MB | **15.47 MB / 16.97 MB** *(universal: 25.08 MB)* | 2.16x to 2.48x smaller than EE |
 | **Cold Start** (`am start -W`) | 1,639 ms | 4,058 ms | **744 to 842 ms** | 2.2x faster than Stock, 5.5x faster than EE |
 | **Browse Idle Memory** (`TOTAL PSS`) | ~220+ MB | 384.7 MB *(96.8 MB zRAM swap)* | **54.9 MB** *(0.63 MB swap)* | 4.0x less than Stock, 7.0x less than EE |
 | **Browse Idle CPU** (steady) | 18.32% | 226.6% *(in-process WebView/V8)* | **0.20%** | 91x lower than Stock |
-| **Browse View Tree** (`Views`) | ~450+ | 287 *(Playback: 991)* | **91 Views** *(Playback: 102 Views)* | 3.2x to 9.7x fewer than EE |
+| **Browse View Tree** (`Views`) | ~450+ | 287 *(Playback: 991)* | **91 to 92 Views** *(Playback: 102 Views)* | 3.1x to 9.7x fewer than EE |
 | **Browse Scroll Frame Times** (`p50 / p90 / p95`) | 15.02% jank | 30 / 53 / 113 ms (19.86% jank) | **9 / 17 / 18 ms** (3.25% jank, GPU `p50 = 3 ms`) | 6.1x less jank, 3.3x faster p50 than EE |
 | **1080p60 Playback Memory** (`TOTAL PSS`) | 225.8 MB | 451.1 MB *(259.8 MB zRAM swap)* | **53.8 MB** *(13.0 MB Native, 9.2 MB Dalvik, 0.94 MB swap)* | 4.2x less than Stock, 8.4x less than EE |
 | **Playback GPU Memory** (`GL mtrack`) | ~29 MB | 29.05 MB | **1.86 MB** | 15.6x less GPU RAM than EE |
 | **Resident WebView / V8 / Firebase RAM** | ~120+ MB | In-process (`WebViews: 1`, `V8`) | **0 MB** *(isolated `:potoken` / `:js`, 0 Firebase threads)* | 100% reclaimed |
-| **1080p60 SABR Playback CPU** (total process) | 135.57% | 72.80% *(6-frame drop burst)* | **36.1% to 43.5%** *(1 core, 0.0% Main UI, 1 `Loader:SabrMuxed` thread)* | 3.1x to 3.8x lower than Stock |
+| **1080p60 SABR Playback CPU** (total process) | 135.57% | 72.80% *(6-frame drop burst)* | **36.5% to 38.8%** *(1 core, 0.0% Main UI, 1 `Loader:SabrMuxed` thread)* | 3.5x to 3.7x lower than Stock |
 | **Audio Decoder Latency** (`c2.android.*` avg) | ~201 ms | ~201 ms | **52.6 ms** *(0 xruns, Median-of-5 HAL filter)* | 3.8x lower audio latency |
 | **1080p60 Display Pacing & Overlay** | N/A | Burst drops (x6) | **Locked 59.5 to 59.94 fps** (`vsyncP99 <= 8.2 ms`), `DEVICE` overlay | Zero steady-state stutter |
 
@@ -62,7 +62,12 @@ MAGORA/
 ## 3. Playback Engine (`player/library/core` & `player/library/sabr`)
 
 - **Single-Socket Multiplexed `SabrMuxedMediaPeriod`:** Collapses separate audio and video `ChunkSampleStream` pipelines into ONE `Loader:SabrMuxed` thread, ONE TLS socket, ONE `SabrStream`, and ONE interleaved `VIDEO_AND_AUDIO` POST carrying both tracks, with water-filling audio lead control, pooled 32 KB cross-track FIFO slabs, and zero-network in-buffer seeks.
-- **BOLA-E Adaptive Bitrate Control (`BolaAbrController`):** Implements Lyapunov buffer-based ABR with virtual placeholder startup buffering (Spiteri et al., *IEEE/ACM ToN 2020*) wired directly into `AdaptiveTrackSelection` for smooth startup ramp-up without mid-stream stalls.
+- **BOLA-E Adaptive Bitrate + Holt Double-Exponential Trend Forecasting (`BolaAbrController` + `HoltThroughputEstimator`):** Combines Lyapunov buffer-based ABR with virtual placeholder startup buffering (Spiteri et al., *IEEE/ACM ToN 2020*) and Holt (1957) level+trend throughput forecasting (`alpha = 0.30, beta = 0.15`, downward-trend protection) to step down proactively ahead of bandwidth collapses.
+- **Warm Adaptive Codec Pool (`WarmCodecPool`) & Off-Heap Slab Pool (`DirectBufferPool`):** Retains one flushed adaptive `c2.*` `MediaCodec` across back-to-back video transitions (with a 20 s idle watchdog and strict exclusion of non-adaptive `OMX.*` decoders) for near-zero blackout cuts, alongside a reusable off-heap 64 KB `DirectByteBuffer` slab pool eliminating ART heap copies.
+- **Broadcast Audio DSP (`KWeightedLoudnessProcessor` & `AdaptiveSilenceAccelerator`):**
+  - `KWeightedLoudnessProcessor` implements ITU-R BS.1770-4 / EBU R128 2-stage Direct Form II Transposed biquad K-weighting (48 kHz + 44.1 kHz coefficients) with a 3-second sliding LUFS ring targeting `-16 LUFS` and a 128-channel learned gain table.
+  - `AdaptiveSilenceAccelerator` pairs RMS + zero-crossing-rate voice activity detection with a 4-band Wiener Entropy (Spectral Flatness) music discriminator so silent pauses in podcasts glide smoothly to `1.35x` while music stays locked at `1.0x`.
+- **Dual-Stack Happy Eyeballs v2 (`HappyEyeballsSocketFactory`):** Implements RFC 8305 staggered 250 ms IPv6/IPv4 socket racing inside `OkHttpCommons` so broken IPv6 routes never stall initial playback or API calls.
 - **Lock-Free SPSC Rings & Off-Thread Enqueue:**
   - `C2AsyncAudioCallback` uses power-of-2 primitive rings with 64-byte L1 cache-line padding (preserved via `app/proguard-rules.pro`), lazy cached shadow cursors, and a persistent `(Build.FINGERPRINT, codecName)` 1.5 s stall watchdog gating API 29+ `c2.*` async video decoding (keeping legacy `OMX.*` safely synchronous).
   - `AsyncCodecBufferEnqueuer` moves `codec.queueInputBuffer()` off `ExoPlayerImplInternal` using a fixed 32-slot pre-allocated `QueueEntry[32]` pool.
@@ -89,7 +94,14 @@ MAGORA/
 
 ## 4. Data Structures, Memory, Network & UI Architecture
 
-- **Scan-Resistant & Compact Data Structures (`core/network`, `core/youtube`, `app`):**
+- **Scan-Resistant, Cache-Conscious & Succinct Data Structures (`core/network`, `core/common`, `core/youtube`, `app`):**
+  - `VideoIdCodec`: lossless 64-bit Base64url bijection packing every 11-char YouTube video ID (`66 bits`, top 2 bits fixed) into a single primitive `long` with zero heap `String` keys.
+  - `FeedDiffReconciler`: surgical keyed in-place row reconciliation (pairing with `HomeSnapshotStore`'s 10-minute SWR TTL and anti-yank focus lock) so live Home updates replace only changed cards without screen flicker or wiping multi-batch shelves.
+  - `SegmentIndex`: hybrid cache-conscious Structure-of-Arrays index (`long[] startsMs`, `long[] endsMs`, `byte[] categories`) using an L1-resident linear scan for `N <= 16` and branchless binary search for `N > 16`, backing `SponsorBlockController`.
+  - `BitcaskStateLog` & `BinaryPrefsStore`: CRC32-protected append-only binary watch-state log (20-byte records in `VideoStateService`) and atomic binary preference store replacing heavy string-delimiter serialization.
+  - `LocalMarkovPrefetcher`: compact 512-byte time-of-day Order-1 Markov transition matrix predicting the next likely Browse section locally on-device.
+  - `OklchThumbAccentExtractor`: 144-pixel (12x12) perceptual OKLab/OKLCH chroma extractor painting subtle, color-matched ambient focus glow behind `FlatVideoCardView` thumbnails.
+  - `FovealPriorityTracker` & `DualSubtitleComposer`: 8-byte Manhattan-distance Glide priority scheduler prioritizing images nearest the TV cursor, plus a zero-allocation reusable `SpannableStringBuilder` bilingual subtitle stacker.
   - `S3FifoCache` (Yang et al., *ACM SOSP 2023*): scan-resistant 3-queue cache (`Small` / `Main` / `Ghost`) backing `FlatVideoCardView` text layouts so rapid one-pass scrolling cannot evict hot rows.
   - `FibonacciLongSet` (Knuth TAOCP Vol. 3): primitive open-addressed `long[]` set using golden-ratio multiplicative hashing backing `BlockedChannelData` (`0` autoboxed `Long`/`HashMap$Node` objects).
   - `BinaryFuse8Filter` (Graf & Lemire, *ACM JEA 2022*): succinct ~1.23 bytes/key static 8-bit XOR fingerprint filter with 0% false negatives and 3-lookup O(1) queries.
@@ -100,7 +112,8 @@ MAGORA/
   - `FrameBudgetScheduler`: 4 ms Choreographer VSync frame-budgeted work slicer preventing large feed batches from dropping scroll frames.
   - `ThumbBitmapRing`: fixed 24-slot `320x180` `RGB_565` bitmap pool cleared on `BrowseActivity.onStop()`.
   - Single-leaf `FlatVideoCardView` (`1` View per card, `0` child Views, off-UI-thread `StaticLayout` shaping, shared `~1 KB` rounded-corner bitmap hardware blits, top-left 4K/8K/HDR badges).
-  - `TabbedHubFragment`: vertically stacked `HubRootLayout` separating the opaque pill tab strip from a strictly clipped child grid viewport with custom internal DPAD focus routing.
+  - Stationary Auto-Accordion Left Rail (`ExtendedHeadersSupportFragment` + `IconHeaderItemPresenter`): physically anchored below the top Search/Profile/Settings orbs via `topMargin` with `FOCUS_SCROLL_ITEM` + `WINDOW_ALIGN_BOTH_EDGE` so items stay stationary when they fit, clip cleanly on overflow, dynamically sync with Sidebar preferences, and support 1-step `SidebarService.swapSections()` reordering inside each group.
+  - Shadow-free 2-row Search history pill grid (`HorizontalGridView.setNumRows(2)` with 8 dp vertical and 10 dp horizontal spacing).
 - **Process Isolation & Bloat Removal:**
   - Dedicated self-exiting `:potoken` and `:js` helper processes (`0 MB` resident during Browse and Playback).
   - Completely removed Firebase Crashlytics, Google Services (`FirebaseInitProvider` + 3 startup threads), `okhttpprofiler`, `logging-interceptor`, `netcipher`, `commons-io-2.8.0`, `filepicker-lib`, `slidableactivity`, `doubletapplayerview`, `chatkit`, `smoothstreaming`, unused ExoPlayer extensions, and `json-smart`/`org.ow2.asm:asm`.

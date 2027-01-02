@@ -23,6 +23,9 @@ public class BrowseSection {
     private final Object mData;
     private boolean mEnabled = true;
     private int mType;
+    private boolean mGroupHeader;
+    private boolean mGroupExpanded;
+    private int mParentGroupId;
 
     public BrowseSection(int id, String title, int type, int resId) {
         this(id, title, type, resId, false);
@@ -96,6 +99,30 @@ public class BrowseSection {
 
     public boolean isEnabled() {
         return mEnabled;
+    }
+
+    public boolean isGroupHeader() {
+        return mGroupHeader;
+    }
+
+    public void setGroupHeader(boolean groupHeader) {
+        mGroupHeader = groupHeader;
+    }
+
+    public boolean isGroupExpanded() {
+        return mGroupExpanded;
+    }
+
+    public void setGroupExpanded(boolean groupExpanded) {
+        mGroupExpanded = groupExpanded;
+    }
+
+    public int getParentGroupId() {
+        return mParentGroupId;
+    }
+
+    public void setParentGroupId(int parentGroupId) {
+        mParentGroupId = parentGroupId;
     }
 
     public Object getData() {

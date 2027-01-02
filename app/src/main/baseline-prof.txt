@@ -3,7 +3,7 @@
 HSPLapp/magora/smartyoutubetv2/tv/ui/main/SplashActivity;->**(**)**
 HSPLapp/magora/smartyoutubetv2/tv/ui/browse/BrowseActivity;->**(**)**
 HSPLapp/magora/smartyoutubetv2/tv/ui/browse/BrowseFragment;->**(**)**
-HSPLapp/magora/smartyoutubetv2/tv/ui/browse/TabbedHubFragment;->**(**)**
+HSPLapp/magora/smartyoutubetv2/tv/presenter/IconHeaderItemPresenter;->**(**)**
 HSPLapp/magora/smartyoutubetv2/tv/ui/browse/video/MultipleRowsFragment;->**(**)**
 HSPLapp/magora/smartyoutubetv2/tv/ui/widgets/browse/NavigateTitleView;->**(**)**
 HSPLapp/magora/smartyoutubetv2/tv/ui/widgets/flatcard/FlatVideoCardView;->**(**)**

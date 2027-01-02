@@ -33,6 +33,10 @@ public class VideoGroup {
      * Add at the begin of the existing group
      */
     public static final int ACTION_PREPEND = 5;
+    /**
+     * Reconcile an existing row in place using stable video keys without clearing/flickering.
+     */
+    public static final int ACTION_RECONCILE = 6;
     private static final String TAG = VideoGroup.class.getSimpleName();
     private int mId;
     private String mTitle;

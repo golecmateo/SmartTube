@@ -619,8 +619,21 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     }
   }
 
+  protected boolean tryParkCodecForReuse(
+      MediaCodec codec, @Nullable MediaCodecInfo codecInfo, @Nullable Format codecFormat) {
+    return false;
+  }
+
+  @Nullable
+  protected MediaCodec tryAcquireWarmCodec(MediaCodecInfo codecInfo, Format format) {
+    return null;
+  }
+
   protected void releaseCodec() {
     log.i("releaseCodec");
+    MediaCodecInfo prevInfo = codecInfo;
+    Format prevFormat = codecFormat;
+    boolean wasAsync = asyncAudioCallback != null || asyncInputEnqueuer != null;
     availableCodecInfos = null;
     codecInfo = null;
     codecFormat = null;
@@ -646,10 +659,13 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
       asyncVideoInputPendingSinceMs = 0L;
       if (codec != null) {
         decoderCounters.decoderReleaseCount++;
-        try {
-          codec.stop();
-        } finally {
-          codec.release();
+        boolean parked = !wasAsync && mediaCrypto == null && tryParkCodecForReuse(codec, prevInfo, prevFormat);
+        if (!parked) {
+          try {
+            codec.stop();
+          } finally {
+            codec.release();
+          }
         }
       }
     } finally {
@@ -1023,37 +1039,45 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     boolean pendingAsyncIsVideo = false;
     try {
       codecInitializingTimestamp = SystemClock.elapsedRealtime();
-      TraceUtil.beginSection("createCodec:" + codecName);
-      codec = MediaCodec.createByCodecName(codecName);
-      TraceUtil.endSection();
       boolean useAsyncAudio = Util.SDK_INT >= 29 && shouldUseAsyncC2AudioCallback(codecInfo);
       boolean useAsyncVideo = !useAsyncAudio && Util.SDK_INT >= 29 && shouldUseAsyncC2VideoCallback(codecInfo);
-      if (useAsyncAudio || useAsyncVideo) {
-        try {
-          pendingAsyncCallback = new C2AsyncAudioCallback(
-              useAsyncVideo ? "QuartzC2VidCb" : "C2AudioAsyncCb");
-          pendingAsyncCallback.attach(codec);
-          pendingAsyncIsVideo = useAsyncVideo;
-        } catch (Throwable t) {
-          if (pendingAsyncCallback != null) {
-            pendingAsyncCallback.shutdown();
-            pendingAsyncCallback = null;
+      MediaCodec reused = (!useAsyncAudio && !useAsyncVideo && crypto == null)
+          ? tryAcquireWarmCodec(codecInfo, inputFormat) : null;
+      if (reused != null) {
+        codec = reused;
+        codecInitializedTimestamp = SystemClock.elapsedRealtime();
+        getCodecBuffers(codec);
+      } else {
+        TraceUtil.beginSection("createCodec:" + codecName);
+        codec = MediaCodec.createByCodecName(codecName);
+        TraceUtil.endSection();
+        if (useAsyncAudio || useAsyncVideo) {
+          try {
+            pendingAsyncCallback = new C2AsyncAudioCallback(
+                useAsyncVideo ? "QuartzC2VidCb" : "C2AudioAsyncCb");
+            pendingAsyncCallback.attach(codec);
+            pendingAsyncIsVideo = useAsyncVideo;
+          } catch (Throwable t) {
+            if (pendingAsyncCallback != null) {
+              pendingAsyncCallback.shutdown();
+              pendingAsyncCallback = null;
+            }
+            pendingAsyncIsVideo = false;
           }
-          pendingAsyncIsVideo = false;
         }
+        TraceUtil.beginSection("configureCodec");
+        configureCodec(codecInfo, codec, inputFormat, crypto, codecOperatingRate);
+        TraceUtil.endSection();
+        TraceUtil.beginSection("startCodec");
+        codec.start();
+        TraceUtil.endSection();
+        if (pendingAsyncCallback != null && Util.SDK_INT >= 23) {
+          pendingAsyncEnqueuer = new AsyncCodecBufferEnqueuer(
+              codec, pendingAsyncIsVideo ? "QuartzVidEnq" : "QuartzAudEnq");
+        }
+        codecInitializedTimestamp = SystemClock.elapsedRealtime();
+        getCodecBuffers(codec);
       }
-      TraceUtil.beginSection("configureCodec");
-      configureCodec(codecInfo, codec, inputFormat, crypto, codecOperatingRate);
-      TraceUtil.endSection();
-      TraceUtil.beginSection("startCodec");
-      codec.start();
-      TraceUtil.endSection();
-      if (pendingAsyncCallback != null && Util.SDK_INT >= 23) {
-        pendingAsyncEnqueuer = new AsyncCodecBufferEnqueuer(
-            codec, pendingAsyncIsVideo ? "QuartzVidEnq" : "QuartzAudEnq");
-      }
-      codecInitializedTimestamp = SystemClock.elapsedRealtime();
-      getCodecBuffers(codec);
     } catch (Exception e) {
       if (pendingAsyncEnqueuer != null) {
         pendingAsyncEnqueuer.shutdown();

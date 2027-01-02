@@ -9,10 +9,15 @@ import android.view.View;
 import android.view.ViewGroup;
 import androidx.leanback.app.RowsSupportFragment;
 import androidx.leanback.widget.ArrayObjectAdapter;
+import androidx.leanback.widget.ClassPresenterSelector;
+import androidx.leanback.widget.FocusHighlight;
 import androidx.leanback.widget.HeaderItem;
+import androidx.leanback.widget.HorizontalGridView;
 import androidx.leanback.widget.ListRow;
 import androidx.leanback.widget.ListRowPresenter;
 import androidx.leanback.widget.ObjectAdapter;
+import androidx.leanback.widget.RowHeaderPresenter;
+import androidx.leanback.widget.RowPresenter;
 import androidx.leanback.widget.RowPresenter.ViewHolder;
 import androidx.leanback.widget.SpeechRecognitionCallback;
 import app.magora.sharedutils.helpers.MessageHelpers;
@@ -46,14 +51,94 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
     private static final String TAG = SearchTagsFragmentBase.class.getSimpleName();
     private static final int REQUEST_SPEECH = 0x00000010;
 
-    private static final int TAGS_PER_HISTORY_ROW = 6;
-    private static final int MAX_HISTORY_TAG_ROWS = 3;
+    private static final int MULTI_ROW_HISTORY_THRESHOLD = 6;
     private TagAdapter mSearchTagsAdapter;
-    private final List<TagAdapter> mExtraTagAdapters = new ArrayList<>();
     //private ObjectAdapter mItemResultsAdapter;
     private ArrayObjectAdapter mResultsAdapter; // contains tags adapter and results adapter (see attachAdapter method)
     private ListRowPresenter mResultsPresenter;
+    private TagListRowPresenter mTagRowPresenter;
     private TagPresenter mTagsPresenter;
+
+    private static final class TagListRow extends ListRow {
+        final int numRows;
+
+        TagListRow(HeaderItem header, ObjectAdapter adapter, int numRows) {
+            super(header, adapter);
+            this.numRows = numRows;
+        }
+    }
+
+    /**
+     * Shadow-free, compact multi-row chip presenter backed by HorizontalGridView.setNumRows(1|2).
+     * Keeps Row 1 and Row 2 tightly spaced (8dp vertical, 10dp horizontal) inside a single ListRow
+     * instead of inheriting RowsSupportFragment's tall video-row gap.
+     */
+    private static final class TagListRowPresenter extends ListRowPresenter {
+        TagListRowPresenter() {
+            super(FocusHighlight.ZOOM_FACTOR_NONE, false);
+            setShadowEnabled(false);
+            setSelectEffectEnabled(false);
+            setHeaderPresenter(new CompactTagHeaderPresenter());
+        }
+
+        @Override
+        public boolean isUsingDefaultListSelectEffect() {
+            return false;
+        }
+
+        @Override
+        protected void initializeRowViewHolder(RowPresenter.ViewHolder holder) {
+            super.initializeRowViewHolder(holder);
+            if (holder instanceof ListRowPresenter.ViewHolder) {
+                HorizontalGridView gridView = ((ListRowPresenter.ViewHolder) holder).getGridView();
+                float d = gridView.getResources().getDisplayMetrics().density;
+                gridView.setHorizontalSpacing(Math.round(10f * d));
+                gridView.setVerticalSpacing(Math.round(8f * d));
+                gridView.setRowHeight(ViewGroup.LayoutParams.WRAP_CONTENT);
+                gridView.setPadding(
+                        gridView.getPaddingLeft(),
+                        Math.round(4f * d),
+                        gridView.getPaddingRight(),
+                        Math.round(8f * d));
+                gridView.setClipToPadding(false);
+                gridView.setClipChildren(false);
+            }
+            if (holder.view instanceof ViewGroup) {
+                float d = holder.view.getResources().getDisplayMetrics().density;
+                holder.view.setPadding(
+                        holder.view.getPaddingLeft(),
+                        Math.round(2f * d),
+                        holder.view.getPaddingRight(),
+                        Math.round(4f * d));
+            }
+        }
+
+        @Override
+        protected void onBindRowViewHolder(RowPresenter.ViewHolder holder, Object item) {
+            if (holder instanceof ListRowPresenter.ViewHolder && item instanceof TagListRow) {
+                HorizontalGridView gridView = ((ListRowPresenter.ViewHolder) holder).getGridView();
+                gridView.setNumRows(((TagListRow) item).numRows);
+                gridView.setRowHeight(ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
+            super.onBindRowViewHolder(holder, item);
+        }
+    }
+
+    private static final class CompactTagHeaderPresenter extends RowHeaderPresenter {
+        @Override
+        public void onBindViewHolder(androidx.leanback.widget.Presenter.ViewHolder viewHolder, Object item) {
+            super.onBindViewHolder(viewHolder, item);
+            if (viewHolder.view instanceof android.widget.TextView) {
+                android.widget.TextView tv = (android.widget.TextView) viewHolder.view;
+                app.magora.smartyoutubetv2.common.prefs.ThemeTokens tokens =
+                        app.magora.smartyoutubetv2.common.prefs.CardStyleData.instance(tv.getContext()).getTokens();
+                tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                tv.setTextColor(tokens.inkSecondary);
+                float d = tv.getResources().getDisplayMetrics().density;
+                tv.setPadding(tv.getPaddingLeft(), Math.round(2f * d), tv.getPaddingRight(), Math.round(4f * d));
+            }
+        }
+    }
 
     private boolean mIsStopping;
     private SearchTagsProvider mSearchTagsProvider;
@@ -66,7 +151,11 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
         mProgressBarManager = new ProgressBarManager();
         mResultsPresenter = new CustomListRowPresenter();
         mResultsPresenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
-        mResultsAdapter = new ArrayObjectAdapter(mResultsPresenter);
+        mTagRowPresenter = new TagListRowPresenter();
+        ClassPresenterSelector rowSelector = new ClassPresenterSelector();
+        rowSelector.addClassPresenter(TagListRow.class, mTagRowPresenter);
+        rowSelector.addClassPresenter(ListRow.class, mResultsPresenter);
+        mResultsAdapter = new ArrayObjectAdapter(rowSelector);
         mTagsPresenter = new TagPresenter();
         mSearchTagsAdapter = new TagAdapter(getContext(), mTagsPresenter, "");
         setSearchResultProvider(this);
@@ -91,7 +180,21 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
                 if (orb instanceof androidx.leanback.widget.SearchOrbView) {
                     androidx.leanback.widget.SearchOrbView sov = (androidx.leanback.widget.SearchOrbView) orb;
                     sov.setOrbColors(new androidx.leanback.widget.SearchOrbView.Colors(
-                            tokens.surface2, tokens.accent, tokens.inkPrimary));
+                            tokens.surface2, tokens.surface2, tokens.inkPrimary));
+                    View orbCircle = sov.findViewById(R.id.search_orb);
+                    if (orbCircle != null) {
+                        orbCircle.setBackground(app.magora.smartyoutubetv2.tv.util.UiStyleHelper
+                                .createCircularOrbDrawable(getContext()));
+                    }
+                    View.OnFocusChangeListener existing = sov.getOnFocusChangeListener();
+                    sov.setOnFocusChangeListener((v, hasFocus) -> {
+                        if (existing != null) {
+                            existing.onFocusChange(v, hasFocus);
+                        }
+                        if (orbCircle != null) {
+                            orbCircle.setSelected(hasFocus);
+                        }
+                    });
                 }
             }
         }
@@ -218,7 +321,6 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
         mSearchTagsAdapter.setTag(query);
         mResultsAdapter.clear();
         mSearchTagsAdapter.clear();
-        mExtraTagAdapters.clear();
         performTagSearch(mSearchTagsAdapter);
     }
 
@@ -228,30 +330,19 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
         }
 
         String query = adapter.getAdapterOptions().get(PaginationAdapter.KEY_TAG);
+        boolean isEmptyQuery = (query == null || query.isEmpty());
+        mTagsPresenter.setHistoryMode(isEmptyQuery);
         mSearchTagsProvider.search(query, results -> {
             if (results == null || results.isEmpty()) {
                 return;
             }
-            // #5489: Wrap recent search history into up to 3 compact rows (6 per row) instead of one infinite strip.
-            boolean wrapMultiRow = (query == null || query.isEmpty()) && results.size() > TAGS_PER_HISTORY_ROW;
-            if (!wrapMultiRow) {
-                adapter.addAllItems(results);
-                attachAdapter(0, adapter);
-                return;
-            }
-            int total = results.size();
-            int rowCount = Math.min(MAX_HISTORY_TAG_ROWS, (total + TAGS_PER_HISTORY_ROW - 1) / TAGS_PER_HISTORY_ROW);
-            for (int r = 0; r < rowCount; r++) {
-                int start = r * TAGS_PER_HISTORY_ROW;
-                int end = (r == rowCount - 1) ? total : Math.min(total, start + TAGS_PER_HISTORY_ROW);
-                List<Tag> slice = results.subList(start, end);
-                TagAdapter rowAdapter = (r == 0) ? adapter : new TagAdapter(getContext(), mTagsPresenter, "");
-                if (r > 0) {
-                    mExtraTagAdapters.add(rowAdapter);
-                }
-                rowAdapter.addAllItems(slice);
-                attachAdapter(r, rowAdapter);
-            }
+            String sectionTitle = getContext() != null
+                    ? getContext().getString(isEmptyQuery ? R.string.header_history : R.string.suggestions)
+                    : "";
+            HeaderItem header = new HeaderItem(0, sectionTitle);
+            int numRows = (isEmptyQuery && results.size() > MULTI_ROW_HISTORY_THRESHOLD) ? 2 : 1;
+            adapter.addAllItems(results);
+            attachTagAdapter(0, header, adapter, numRows);
         });
     }
 
@@ -276,10 +367,19 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
         // Disable scrolling on partially updated rows. This prevent controls from misbehaving.
         RowsSupportFragment rowsSupportFragment = getRowsSupportFragment();
         if (mResultsPresenter != null && rowsSupportFragment != null) {
-            ViewHolder vh = rowsSupportFragment.getRowViewHolder(rowsSupportFragment.getSelectedPosition());
-            if (vh != null) {
+            int pos = rowsSupportFragment.getSelectedPosition();
+            ViewHolder vh = rowsSupportFragment.getRowViewHolder(pos);
+            Object row = (pos >= 0 && pos < mResultsAdapter.size()) ? mResultsAdapter.get(pos) : null;
+            if (vh != null && !(row instanceof TagListRow)) {
                 mResultsPresenter.freeze(vh, freeze);
             }
+        }
+    }
+
+    private void attachTagAdapter(int index, HeaderItem header, ObjectAdapter adapter, int numRows) {
+        if (mResultsAdapter != null && !containsAdapter(adapter)) {
+            index = Math.min(index, mResultsAdapter.size());
+            mResultsAdapter.add(index, new TagListRow(header, adapter, numRows));
         }
     }
 
@@ -308,26 +408,11 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
     }
 
     protected void clearTags() {
-        for (int i = mExtraTagAdapters.size() - 1; i >= 0; i--) {
-            detachAdapterByRef(mExtraTagAdapters.get(i));
-        }
-        mExtraTagAdapters.clear();
         detachAdapterByRef(mSearchTagsAdapter);
     }
 
     protected void removeTag(Tag tag) {
-        if (removeTagFromAdapter(mSearchTagsAdapter, tag)) {
-            return;
-        }
-        for (int i = 0; i < mExtraTagAdapters.size(); i++) {
-            TagAdapter extra = mExtraTagAdapters.get(i);
-            if (removeTagFromAdapter(extra, tag)) {
-                if (extra.size() == 0) {
-                    mExtraTagAdapters.remove(i);
-                }
-                return;
-            }
-        }
+        removeTagFromAdapter(mSearchTagsAdapter, tag);
     }
 
     private boolean removeTagFromAdapter(TagAdapter adapter, Tag tag) {

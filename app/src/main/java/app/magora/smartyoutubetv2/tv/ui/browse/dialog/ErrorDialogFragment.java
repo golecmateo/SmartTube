@@ -44,6 +44,13 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
     }
 
     @Override
+    protected boolean shouldInstallTitleView() {
+        // Hosted inside BrowseFragment which already renders NavigateTitleView; installing a second
+        // title view puts a phantom unclickable orb behind the real Profile avatar.
+        return false;
+    }
+
+    @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
     }
@@ -75,6 +82,14 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         if (mDialogData.getActionText() != null) {
             setButtonText(mDialogData.getActionText());
             setButtonClickListener(v -> mDialogData.onAction());
+            Button mButton = (Button) Helpers.getField(this, "mButton");
+            if (mButton != null && getContext() != null) {
+                mButton.setBackground(app.magora.smartyoutubetv2.tv.util.UiStyleHelper
+                        .createActionPillDrawable(getContext(), true));
+                float d = getContext().getResources().getDisplayMetrics().density;
+                mButton.setPadding(Math.round(24f * d), Math.round(10f * d), Math.round(24f * d), Math.round(10f * d));
+                mButton.setAllCaps(false);
+            }
         } else {
             Button mButton = (Button) Helpers.getField(this, "mButton");
 

@@ -82,7 +82,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         wrapper.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        gridView.setPadding(gridView.getPaddingLeft(), gridView.getPaddingTop() + Math.round(68f * d),
+        gridView.setPadding(gridView.getPaddingLeft(), gridView.getPaddingTop() + Math.round(86f * d),
                 gridView.getPaddingRight(), gridView.getPaddingBottom());
         if (gridView instanceof ViewGroup) {
             ((ViewGroup) gridView).setClipToPadding(false);
@@ -124,7 +124,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
 
         FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.round(46f * d));
-        barLp.topMargin = Math.round(88f * d);
+        barLp.topMargin = Math.round(106f * d);
         barLp.setMarginStart(Math.round(48f * d));
         barLp.setMarginEnd(Math.round(48f * d));
         wrapper.addView(searchBar, barLp);

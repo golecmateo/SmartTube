@@ -862,6 +862,9 @@
     <string name="settings_sponsorblock_dearrow">SponsorBlock &amp; DeArrow</string>
     <string name="settings_search_bar_hint">Search settings (e.g. Sponsor, Theme, Speed)…</string>
     <string name="player_compact_hud_title">Compact player controls (group extra tools into More)</string>
+    <string name="player_loudness_norm_title">K-Weighted Loudness Normalization (-16 LUFS)</string>
+    <string name="player_silence_accelerator_title">Smart Silence Accelerator (skip dead air)</string>
+    <string name="ui_ambient_focus_glow_title">OKLCH Ambient Cinema focus glow</string>
     <plurals name="hours">
         <item quantity="one">%s hour</item>
         <item quantity="other">%s hours</item>

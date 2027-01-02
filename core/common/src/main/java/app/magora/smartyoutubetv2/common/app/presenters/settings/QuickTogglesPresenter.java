@@ -47,6 +47,15 @@ public final class QuickTogglesPresenter extends BasePresenter<Void> {
         toggles.add(UiOptionItem.from(ctx.getString(R.string.player_night_mode_audio),
                 o -> tweaks.setNightModeAudioEnabled(o.isSelected()),
                 tweaks.isNightModeAudioEnabled()));
+        toggles.add(UiOptionItem.from(ctx.getString(R.string.player_loudness_norm_title),
+                o -> tweaks.setLoudnessNormEnabled(o.isSelected()),
+                tweaks.isLoudnessNormEnabled()));
+        toggles.add(UiOptionItem.from(ctx.getString(R.string.player_silence_accelerator_title),
+                o -> tweaks.setSilenceAcceleratorEnabled(o.isSelected()),
+                tweaks.isSilenceAcceleratorEnabled()));
+        toggles.add(UiOptionItem.from(ctx.getString(R.string.ui_ambient_focus_glow_title),
+                o -> tweaks.setAmbientFocusGlowEnabled(o.isSelected()),
+                tweaks.isAmbientFocusGlowEnabled()));
         toggles.add(UiOptionItem.from(ctx.getString(R.string.content_block_provider),
                 o -> sb.setSponsorBlockEnabled(o.isSelected()),
                 sb.isSponsorBlockEnabled()));

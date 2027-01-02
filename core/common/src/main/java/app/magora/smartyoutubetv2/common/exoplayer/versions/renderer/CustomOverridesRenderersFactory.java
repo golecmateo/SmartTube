@@ -4,10 +4,12 @@ import android.content.Context;
 import android.os.Handler;
 import androidx.annotation.Nullable;
 import com.google.android.exoplayer2.Renderer;
+import com.google.android.exoplayer2.audio.AdaptiveSilenceAccelerator;
 import com.google.android.exoplayer2.audio.AudioCapabilities;
 import com.google.android.exoplayer2.audio.AudioProcessor;
 import com.google.android.exoplayer2.audio.AudioRendererEventListener;
 import com.google.android.exoplayer2.audio.DefaultAudioSink;
+import com.google.android.exoplayer2.audio.KWeightedLoudnessProcessor;
 import com.google.android.exoplayer2.audio.NightModeAudioProcessor;
 import com.google.android.exoplayer2.drm.DrmSessionManager;
 import com.google.android.exoplayer2.drm.FrameworkMediaCrypto;
@@ -52,12 +54,18 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
         AmazonQuirks.disableSnappingToVsync(mPlayerTweaksData.isSnappingToVsyncDisabled());
         AmazonQuirks.skipProfileLevelCheck(mPlayerTweaksData.isProfileLevelCheckSkipped());
         NightModeAudioProcessor.setGlobalEnabled(mPlayerTweaksData.isNightModeAudioEnabled());
+        KWeightedLoudnessProcessor.setGlobalEnabled(mPlayerTweaksData.isLoudnessNormEnabled());
+        AdaptiveSilenceAccelerator.setGlobalEnabled(mPlayerTweaksData.isSilenceAcceleratorEnabled());
     }
 
     @Override
     protected AudioProcessor[] buildAudioProcessors() {
-        // Bypassed at 0% CPU whenever Late-Night Cinema Mode is disabled or audio is passthrough.
-        return new AudioProcessor[] { new NightModeAudioProcessor() };
+        // Strictly bypassed at 0% CPU whenever disabled or on compressed passthrough streams.
+        return new AudioProcessor[] {
+                new KWeightedLoudnessProcessor(),
+                new NightModeAudioProcessor(),
+                new AdaptiveSilenceAccelerator()
+        };
     }
 
     // 2.12, 2.13

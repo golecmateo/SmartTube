@@ -352,8 +352,36 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
         }
     }
     
+    private float mUserSelectedSpeed = 1.0f;
+    private boolean mSilenceAccelerated;
+
     public void setVideo(Video video) {
         mVideo = new WeakReference<>(video);
+        mSilenceAccelerated = false;
+        long chKey = (video != null && video.channelId != null)
+                ? app.magora.sharedutils.helpers.FibonacciLongSet.hashString64(video.channelId) : 0L;
+        com.google.android.exoplayer2.audio.KWeightedLoudnessProcessor.setActiveChannelKey(chKey);
+        com.google.android.exoplayer2.audio.AdaptiveSilenceAccelerator.setListener(inSilence -> {
+            if (mPlayer == null) {
+                return;
+            }
+            app.magora.smartyoutubetv2.common.utils.Utils.post(() -> {
+                if (mPlayer == null) {
+                    return;
+                }
+                if (inSilence && !mSilenceAccelerated) {
+                    mSilenceAccelerated = true;
+                    float base = Math.max(0.25f, mUserSelectedSpeed);
+                    float fast = Math.min(2.5f, Math.max(base * 1.5f,
+                            com.google.android.exoplayer2.audio.AdaptiveSilenceAccelerator.ACCELERATED_SPEED_FACTOR));
+                    mPlayer.setPlaybackParameters(new PlaybackParameters(fast, mPlayer.getPlaybackParameters().pitch));
+                } else if (!inSilence && mSilenceAccelerated) {
+                    mSilenceAccelerated = false;
+                    float base = Math.max(0.25f, mUserSelectedSpeed);
+                    mPlayer.setPlaybackParameters(new PlaybackParameters(base, mPlayer.getPlaybackParameters().pitch));
+                }
+            });
+        });
     }
     
     public Video getVideo() {
@@ -515,6 +543,8 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
 
     public void setSpeed(float speed) {
         if (mPlayer != null && speed > 0) {
+            mUserSelectedSpeed = speed;
+            mSilenceAccelerated = false;
             if (PlayerTweaksData.instance(mContext).isAudioTimeStretchingEnabled()) {
                 mPlayer.setPlaybackParameters(new PlaybackParameters(speed, mPlayer.getPlaybackParameters().pitch));
             } else {

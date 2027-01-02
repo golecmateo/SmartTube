@@ -136,6 +136,10 @@ internal open class BrowseService2 {
     }
 
     fun getShorts(): MediaGroup? {
+        // getShortsTV() queries the authenticated subscriptions shelf; skip its wasted RTT when signed out.
+        if (app.magora.googlecommon.common.helpers.RetrofitOkHttpHelper.authHeaders.isEmpty()) {
+            return getShortsWeb()
+        }
         return getShortsTV() ?: getShortsWeb()
     }
 

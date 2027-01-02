@@ -44,6 +44,10 @@ public class ErrorSupportFragment extends BrandedSupportFragment {
     private Drawable mBackgroundDrawable;
     private boolean mIsBackgroundTranslucent = true;
 
+    protected boolean shouldInstallTitleView() {
+        return true;
+    }
+
     /**
      * Sets the default background.
      *
@@ -162,7 +166,9 @@ public class ErrorSupportFragment extends BrandedSupportFragment {
         mErrorFrame = (ViewGroup) root.findViewById(R.id.error_frame);
         updateBackground();
 
-        installTitleView(inflater, mErrorFrame, savedInstanceState);
+        if (shouldInstallTitleView()) {
+            installTitleView(inflater, mErrorFrame, savedInstanceState);
+        }
 
         mImageView = (ImageView) root.findViewById(R.id.image);
         updateImageDrawable();

@@ -29,6 +29,7 @@ public class VideoStateService implements ProfileChangeListener {
     private final int mMaxStates;
     private final StateList mStates;
     private final AppPrefs mPrefs;
+    @Nullable private final app.magora.smartyoutubetv2.common.misc.BitcaskStateLog mBitcaskLog;
     private static final String DELIM = "&si;";
     private boolean mIsHistoryBroken;
     private final Runnable mPersistStateInt = () -> {
@@ -45,6 +46,10 @@ public class VideoStateService implements ProfileChangeListener {
         mPrefs.addListener(this);
         mMaxStates = Utils.isEnoughRam() ? HIGH_RAM_STATE_MAX_SIZE : LOW_RAM_STATE_MAX_SIZE;
         mStates = new StateList(mMaxStates);
+        mBitcaskLog = context != null
+                ? new app.magora.smartyoutubetv2.common.misc.BitcaskStateLog(
+                        new java.io.File(context.getFilesDir(), "watch_state_v1.bin"))
+                : null;
         restoreState();
     }
 
@@ -69,7 +74,19 @@ public class VideoStateService implements ProfileChangeListener {
     }
 
     public State getByVideoId(String videoId) {
-        return mStates.getByVideoId(videoId);
+        State state = mStates.getByVideoId(videoId);
+        if (state == null && mBitcaskLog != null && videoId != null) {
+            long packed = mBitcaskLog.getPackedPosDur(videoId);
+            if (packed >= 0L) {
+                Video v = new Video();
+                v.videoId = videoId;
+                return new State(
+                        v,
+                        app.magora.smartyoutubetv2.common.misc.BitcaskStateLog.unpackPositionMs(packed),
+                        app.magora.smartyoutubetv2.common.misc.BitcaskStateLog.unpackDurationMs(packed));
+            }
+        }
+        return state;
     }
 
     public void removeByVideoId(String videoId) {
@@ -92,11 +109,17 @@ public class VideoStateService implements ProfileChangeListener {
 
     public void save(State state) {
         mStates.add(state);
+        if (mBitcaskLog != null && state != null && state.video != null && state.video.videoId != null) {
+            mBitcaskLog.put(state.video.videoId, state.positionMs, state.durationMs);
+        }
         persistState();
     }
 
     public void clear() {
         mStates.clear();
+        if (mBitcaskLog != null) {
+            mBitcaskLog.clear();
+        }
         persistState();
     }
 

@@ -1395,7 +1395,7 @@ public class BrowseSupportFragment extends BaseSupportFragment {
             } else {
                 showBranding = isFirstRowWithContent(mSelectedPosition);
             }
-            showSearch = isFirstRowWithContentOrPageRow(mSelectedPosition);
+            showSearch = mIsPageRow || isFirstRowWithContentOrPageRow(mSelectedPosition);
             int flags = 0;
             if (showBranding) flags |= TitleViewAdapter.BRANDING_VIEW_VISIBLE;
             if (showSearch) flags |= TitleViewAdapter.SEARCH_VIEW_VISIBLE;

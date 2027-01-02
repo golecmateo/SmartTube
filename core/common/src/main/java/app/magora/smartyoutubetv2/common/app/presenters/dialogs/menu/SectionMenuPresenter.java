@@ -169,7 +169,7 @@ public class SectionMenuPresenter extends BaseMenuPresenter {
             return;
         }
 
-        if (mSection == null) {
+        if (mSection == null || mSection.isGroupHeader()) {
             return;
         }
 

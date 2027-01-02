@@ -212,6 +212,38 @@ public class VideoGroupObjectAdapter extends ObjectAdapter {
         notifyOtherAdapters(group, TYPE_SYNC);
     }
 
+    /**
+     * Reconciles this row in place against {@code group} using stable 64-bit video keys so
+     * unchanged cards keep their ViewHolder and thumbnail untouched with zero screen flicker.
+     */
+    public void reconcile(VideoGroup group) {
+        if (group == null || group.getVideos() == null) {
+            return;
+        }
+        app.magora.smartyoutubetv2.tv.ui.widgets.flatcard.FlatVideoCardView.preShapeVideosAsync(group.getVideos());
+        app.magora.smartyoutubetv2.common.misc.FeedDiffReconciler.reconcileInPlace(
+                mVideoItems,
+                group.getVideos(),
+                new app.magora.smartyoutubetv2.common.misc.FeedDiffReconciler.Listener() {
+                    @Override
+                    public void onItemChanged(int index) {
+                        notifyItemRangeChanged(index, 1);
+                    }
+
+                    @Override
+                    public void onItemRangeInserted(int start, int count) {
+                        notifyItemRangeInserted(start, count);
+                    }
+
+                    @Override
+                    public void onItemRangeRemoved(int start, int count) {
+                        notifyItemRangeRemoved(start, count);
+                    }
+                });
+        mVideoGroups.clear();
+        mVideoGroups.add(group);
+    }
+
     public boolean isEmpty() {
         return size() == 0;
     }

@@ -204,6 +204,8 @@ public final class FlatVideoCardView extends View {
     private int mInfoHeightPx;
     private int mSkin = CardStyleData.SKIN_MODERN_CARDLESS;
     private int mFocusStyle = CardStyleData.FOCUS_STYLE_WHITE_RING;
+    private int mAmbientAccentColor;
+    private boolean mAmbientAccentComputed;
     private ThemeTokens mTokens;
     private int mCanvasMaskColor;
 
@@ -424,6 +426,8 @@ public final class FlatVideoCardView extends View {
 
     public void clearForRecycle() {
         mMainDrawable = null;
+        mAmbientAccentColor = 0;
+        mAmbientAccentComputed = false;
         mTitleText = null;
         mContentText = null;
         mBadgeText = null;
@@ -733,15 +737,37 @@ public final class FlatVideoCardView extends View {
             canvas.restore();
         }
 
-        // 7. High-contrast off-white focus indicator:
-        //    - Option A (default): crisp white ring + dark inner separator around thumbnail (never clashes with red watched bar)
-        //    - Option B: crisp white border around the full elevated card (thumbnail + title + metadata)
+        // 7. High-contrast off-white focus indicator + optional OKLCH perceptual ambient halo:
         if (focused) {
+            int ambientColor = 0;
+            if (app.magora.smartyoutubetv2.common.prefs.PlayerTweaksData.isAmbientFocusGlowLiveEnabled()) {
+                if (!mAmbientAccentComputed && mMainDrawable instanceof android.graphics.drawable.BitmapDrawable) {
+                    android.graphics.Bitmap bmp = ((android.graphics.drawable.BitmapDrawable) mMainDrawable).getBitmap();
+                    mAmbientAccentColor = app.magora.sharedutils.helpers.OklchThumbAccentExtractor
+                            .extractAmbientAccent(bmp, mTokens.accent);
+                    mAmbientAccentComputed = true;
+                }
+                ambientColor = mAmbientAccentColor != 0 ? mAmbientAccentColor : mTokens.accent;
+            }
             float half = mFocusStrokePx * 0.5f;
             if (wholeCardFocus) {
+                if (ambientColor != 0) {
+                    mFocusInnerPaint.setStyle(Paint.Style.STROKE);
+                    mFocusInnerPaint.setStrokeWidth(mFocusStrokePx * 2.2f);
+                    mFocusInnerPaint.setColor((ambientColor & 0x00FFFFFF) | 0x44000000);
+                    mFocusRectF.set(half, half, w - half, getHeight() - half);
+                    canvas.drawRoundRect(mFocusRectF, mCornerRadiusPx, mCornerRadiusPx, mFocusInnerPaint);
+                }
                 mFocusRectF.set(half, half, w - half, getHeight() - half);
                 canvas.drawRoundRect(mFocusRectF, mCornerRadiusPx, mCornerRadiusPx, mFocusRingPaint);
             } else {
+                if (ambientColor != 0) {
+                    mFocusInnerPaint.setStyle(Paint.Style.STROKE);
+                    mFocusInnerPaint.setStrokeWidth(mFocusStrokePx * 2.4f);
+                    mFocusInnerPaint.setColor((ambientColor & 0x00FFFFFF) | 0x50000000);
+                    mFocusRectF.set(half, half, w - half, thumbH - half);
+                    canvas.drawRoundRect(mFocusRectF, mCornerRadiusPx, mCornerRadiusPx, mFocusInnerPaint);
+                }
                 // Dark inner gap ensures white ring stays legible even against pure-white thumbnails.
                 mFocusInnerPaint.setStyle(Paint.Style.STROKE);
                 mFocusInnerPaint.setStrokeWidth(Math.max(1.5f, 1.5f * mDensity));

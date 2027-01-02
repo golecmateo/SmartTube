@@ -278,6 +278,21 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
                 freeze(false);
             }
             return;
+        } else if (action == VideoGroup.ACTION_RECONCILE) {
+            int pos = group.getPosition();
+            if (pos >= 0 && pos < mRowsAdapter.size() && mRowsAdapter.get(pos) instanceof ListRow) {
+                ListRow existingRow = (ListRow) mRowsAdapter.get(pos);
+                VideoGroupObjectAdapter existingRowAdapter = (VideoGroupObjectAdapter) existingRow.getAdapter();
+                if (existingRowAdapter != null) {
+                    mVideoGroupAdapters.values().remove(existingRowAdapter);
+                    mVideoGroupAdapters.put(group.getId(), existingRowAdapter);
+                    freeze(true);
+                    existingRowAdapter.reconcile(group);
+                    freeze(false);
+                    return;
+                }
+            }
+            // Fall through to normal add if this row index does not exist yet.
         }
 
         if (group.isEmpty()) {

@@ -132,6 +132,10 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         getHeadersSupportFragment().setOnHeaderClickedListener(
                 (viewHolder, row) -> {
                     long headerId = row.getHeaderItem().getId();
+                    if (mBrowsePresenter.isAccordionGroupId((int) headerId)) {
+                        mBrowsePresenter.toggleAccordionGroup((int) headerId);
+                        return;
+                    }
                     int newPosition = indexOf(headerId);
 
                     if (getHeadersSupportFragment().getSelectedPosition() != newPosition) {
@@ -211,34 +215,11 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         setSearchAffordanceColor(tokens.surface2);
 
         setHeaderPresenterSelector(new PresenterSelector() {
-            private final Map<Integer, Presenter> mPresenterMap = new HashMap<>();
+            private final Presenter mSharedHeaderPresenter = new IconHeaderItemPresenter(-1, null);
 
             @Override
             public Presenter getPresenter(Object o) {
-                Presenter presenter = mPresenterMap.get(o.hashCode());
-
-                if (presenter == null) {
-                    presenter = new IconHeaderItemPresenter(getHeaderResId(o), getIconUrl(o));
-                    mPresenterMap.put(o.hashCode(), presenter);
-                }
-
-                return presenter;
-            }
-
-            private int getHeaderResId(Object o) {
-                if (o instanceof PageRow) {
-                    return ((SectionHeaderItem) ((PageRow) o).getHeaderItem()).getResId();
-                }
-
-                return -1;
-            }
-
-            private String getIconUrl(Object o) {
-                if (o instanceof PageRow) {
-                    return ((SectionHeaderItem) ((PageRow) o).getHeaderItem()).getIconUrl();
-                }
-
-                return null;
+                return mSharedHeaderPresenter;
             }
         });
     }
@@ -262,7 +243,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
     private void showErrorIfEmpty(ErrorFragmentData data) {
         if (isEmpty()) {
-            replaceMainFragment(new ErrorDialogFragment(data));
+            showError(data);
         }
     }
 

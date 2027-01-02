@@ -1,11 +1,10 @@
 package app.magora.smartyoutubetv2.tv.presenter;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
+import android.util.TypedValue;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,17 +23,21 @@ import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import app.magora.sharedutils.mylogger.Log;
+import app.magora.smartyoutubetv2.common.app.models.data.BrowseSection;
+import app.magora.smartyoutubetv2.common.app.presenters.BrowsePresenter;
 import app.magora.smartyoutubetv2.common.prefs.CardStyleData;
 import app.magora.smartyoutubetv2.common.prefs.PinnedChannelBadgeData;
 import app.magora.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import app.magora.smartyoutubetv2.common.prefs.ThemeTokens;
 import app.magora.smartyoutubetv2.tv.R;
+import app.magora.smartyoutubetv2.tv.ui.browse.SectionHeaderItem;
 import app.magora.smartyoutubetv2.tv.util.ViewUtil;
 
 /**
- * Modern 10-foot Left Navbar Header Presenter.
- * Uses a ThemeTokens StateListDrawable pill (surface2 fill + 2dp OKLCH accent outline) + selectLevel
- * alpha/scale — never overwrites Leanback's HeadersSupportFragment OnFocusChangeListener!
+ * 10-foot Auto-Accordion Left Navbar Header Presenter.
+ * Supports top-level sections, expandable group headers (with right disclosure chevron),
+ * and indented child rows (with subtle left vertical guide bar).
+ * Never overwrites Leanback's HeadersSupportFragment OnFocusChangeListener.
  */
 public class IconHeaderItemPresenter extends RowHeaderPresenter {
     private static final String TAG = IconHeaderItemPresenter.class.getSimpleName();
@@ -66,7 +69,7 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
     private static Drawable createFocusPillDrawable(Context ctx) {
         float d = ctx.getResources().getDisplayMetrics().density;
         Drawable pill = app.magora.smartyoutubetv2.tv.util.UiStyleHelper.createLeftAccentPillDrawable(ctx, true);
-        return new android.graphics.drawable.InsetDrawable(pill, 0, Math.round(2f * d), Math.round(10f * d), Math.round(2f * d));
+        return new android.graphics.drawable.InsetDrawable(pill, 0, Math.round(2f * d), Math.round(8f * d), Math.round(2f * d));
     }
 
     @Override
@@ -79,23 +82,53 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
             headerItem = ((ListRow) item).getHeaderItem();
         }
 
+        BrowseSection section = (headerItem instanceof SectionHeaderItem)
+                ? ((SectionHeaderItem) headerItem).getSection() : null;
+        int resId = (headerItem instanceof SectionHeaderItem)
+                ? ((SectionHeaderItem) headerItem).getResId() : mResId;
+        String iconUrl = (headerItem instanceof SectionHeaderItem)
+                ? ((SectionHeaderItem) headerItem).getIconUrl() : mIconUrl;
+
+        boolean isChild = section != null && section.getParentGroupId() != 0;
+        boolean isGroup = section != null && section.isGroupHeader();
+        boolean isExpanded = isGroup && section.isGroupExpanded();
+
         View rootView = viewHolder.view;
+        Context ctx = rootView.getContext();
+        ThemeTokens tokens = CardStyleData.instance(ctx).getTokens();
         rootView.setFocusable(true);
-        rootView.setBackground(createFocusPillDrawable(rootView.getContext()));
-        boolean slimRail = PlayerTweaksData.instance(rootView.getContext()).isSlimIconRailEnabled();
-        float d = rootView.getResources().getDisplayMetrics().density;
-        rootView.setMinimumWidth(slimRail ? 0 : Math.round(162f * d));
+        rootView.setBackground(createFocusPillDrawable(ctx));
+        boolean slimRail = PlayerTweaksData.instance(ctx).isSlimIconRailEnabled();
+        float d = ctx.getResources().getDisplayMetrics().density;
+        rootView.setMinimumWidth(slimRail ? 0 : Math.round(202f * d));
+
+        int padStart = Math.round((isChild ? 20f : 12f) * d);
+        int padVert = Math.round((isChild ? 5f : 6f) * d);
+        rootView.setPaddingRelative(padStart, padVert, Math.round(12f * d), padVert);
+
+        View guideView = rootView.findViewById(R.id.header_child_guide);
+        if (guideView != null) {
+            guideView.setVisibility(isChild && !slimRail ? View.VISIBLE : View.GONE);
+            guideView.setBackgroundColor(rootView.isSelected() ? tokens.accent : tokens.hairline);
+        }
 
         ImageView iconView = rootView.findViewById(R.id.header_icon);
         if (iconView != null) {
-            if (mIconUrl != null) {
-                Glide.with(rootView.getContext())
-                        .load(mIconUrl)
+            int iconPx = Math.round((isChild ? 18f : 22f) * d);
+            ViewGroup.LayoutParams lp = iconView.getLayoutParams();
+            if (lp != null && (lp.width != iconPx || lp.height != iconPx)) {
+                lp.width = iconPx;
+                lp.height = iconPx;
+                iconView.setLayoutParams(lp);
+            }
+            if (iconUrl != null) {
+                Glide.with(ctx)
+                        .load(iconUrl)
                         .apply(ViewUtil.glideOptions().error(mDefaultIcon))
                         .listener(mErrorListener)
                         .into(iconView);
             } else {
-                Drawable icon = mResId > 0 ? ContextCompat.getDrawable(rootView.getContext(), mResId) : mDefaultIcon;
+                Drawable icon = resId > 0 ? ContextCompat.getDrawable(ctx, resId) : mDefaultIcon;
                 iconView.setImageDrawable(icon);
             }
         }
@@ -103,24 +136,48 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
         TextView label = rootView.findViewById(R.id.header_label);
         if (label != null) {
             String headerName = headerItem.getName();
-            // #6184: Zero-polling new-upload dot for pinned channels seen with newer uploads in Subscriptions.
-            if (headerName != null && PinnedChannelBadgeData.instance(rootView.getContext()).hasNewUpload(headerName)) {
+            if (headerName != null && PinnedChannelBadgeData.instance(ctx).hasNewUpload(headerName)) {
                 label.setText("\u2022 " + headerName);
             } else {
                 label.setText(headerName);
             }
-            // Drive slim-rail label visibility strictly via onSelectLevelChanged (NEVER clear Leanback's focus listener!).
-            if (PlayerTweaksData.instance(rootView.getContext()).isSlimIconRailEnabled()) {
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, isChild ? 13.5f : 15f);
+            if (slimRail) {
                 label.setVisibility(rootView.hasFocus() || rootView.isSelected() ? View.VISIBLE : View.GONE);
             } else {
                 label.setVisibility(View.VISIBLE);
             }
         }
+
+        TextView chevron = rootView.findViewById(R.id.header_chevron);
+        if (chevron != null) {
+            if (isGroup && !slimRail) {
+                chevron.setVisibility(View.VISIBLE);
+                chevron.setText(isExpanded ? "\u25BE" : "\u25B8");
+                chevron.setTextColor(isExpanded || rootView.isSelected() ? tokens.accent : tokens.inkResting);
+            } else {
+                chevron.setVisibility(View.GONE);
+            }
+        }
+
+        // Pressing DPAD_RIGHT on a collapsed group header expands it in place and focuses its active child.
+        if (isGroup && !isExpanded) {
+            final int groupId = section.getId();
+            rootView.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    BrowsePresenter.instance(v.getContext()).toggleAccordionGroup(groupId);
+                    return true;
+                }
+                return false;
+            });
+        } else {
+            rootView.setOnKeyListener(null);
+        }
     }
 
     @Override
     public void onUnbindViewHolder(Presenter.ViewHolder viewHolder) {
-        // NOP
+        viewHolder.view.setOnKeyListener(null);
     }
 
     @Override
@@ -128,15 +185,27 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
         float level = holder.getSelectLevel();
         View view = holder.view;
         view.setAlpha(mUnselectedAlpha + level * (1.0f - mUnselectedAlpha));
-        // Mirror selection level into View.setSelected so the focus/active pill state stays unmistakable.
+        boolean active = level > 0.5f || view.hasFocus();
         view.setSelected(level > 0.5f);
+        ThemeTokens tokens = CardStyleData.instance(view.getContext()).getTokens();
+
+        View guideView = view.findViewById(R.id.header_child_guide);
+        if (guideView != null && guideView.getVisibility() == View.VISIBLE) {
+            guideView.setBackgroundColor(active ? tokens.accent : tokens.hairline);
+        }
+
         TextView label = view.findViewById(R.id.header_label);
         if (label != null) {
-            ThemeTokens tokens = CardStyleData.instance(view.getContext()).getTokens();
-            label.setTextColor(level > 0.5f || view.hasFocus() ? tokens.inkPrimary : tokens.inkResting);
+            label.setTextColor(active ? tokens.inkPrimary : tokens.inkResting);
             if (PlayerTweaksData.instance(view.getContext()).isSlimIconRailEnabled()) {
                 label.setVisibility(level > 0.25f || view.hasFocus() ? View.VISIBLE : View.GONE);
             }
+        }
+
+        TextView chevron = view.findViewById(R.id.header_chevron);
+        if (chevron != null && chevron.getVisibility() == View.VISIBLE) {
+            boolean expanded = "\u25BE".contentEquals(chevron.getText());
+            chevron.setTextColor(active || expanded ? tokens.accent : tokens.inkResting);
         }
     }
 

@@ -184,7 +184,7 @@ final class OkHttpCommons {
         // Keep HTTP/2 multiplexed sockets warm without holding 20 idle TLS buffers (~50 KB Java + native SSL each) for 5 minutes.
         okBuilder.connectionPool(new ConnectionPool(5, 60, TimeUnit.SECONDS));
         // Enable TCP_NODELAY + 256 KB SO_RCVBUF for lower SABR chunk ACK jitter and higher burst throughput.
-        okBuilder.socketFactory(LOW_LATENCY_SOCKET_FACTORY);
+        okBuilder.socketFactory(new HappyEyeballsSocketFactory(LOW_LATENCY_SOCKET_FACTORY));
     }
 
     private static final SocketFactory LOW_LATENCY_SOCKET_FACTORY = new SocketFactory() {

@@ -214,6 +214,29 @@ public final class UiStyleHelper {
         return states;
     }
 
+    /** Consistent circular Search/Action orb drawable (resting surface2 + hairline, focused 2dp accent ring). */
+    public static Drawable createCircularOrbDrawable(Context ctx) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        ThemeTokens tokens = CardStyleData.instance(ctx).getTokens();
+
+        GradientDrawable resting = new GradientDrawable();
+        resting.setShape(GradientDrawable.OVAL);
+        resting.setColor(tokens.surface2);
+        resting.setStroke(Math.max(1, Math.round(1f * d)), tokens.hairline);
+
+        GradientDrawable focused = new GradientDrawable();
+        focused.setShape(GradientDrawable.OVAL);
+        focused.setColor(tokens.surface2);
+        focused.setStroke(Math.max(2, Math.round(2f * d)), tokens.accent);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] { android.R.attr.state_focused }, focused);
+        states.addState(new int[] { android.R.attr.state_selected }, focused);
+        states.addState(new int[] { android.R.attr.state_pressed }, focused);
+        states.addState(new int[] {}, resting);
+        return states;
+    }
+
     /** Translucent capsule pill for Player HUD controls displaying an inline count (e.g. Likes, Dislikes, Comments). */
     public static Drawable createPlayerPillDrawable(Context ctx) {
         float d = ctx.getResources().getDisplayMetrics().density;

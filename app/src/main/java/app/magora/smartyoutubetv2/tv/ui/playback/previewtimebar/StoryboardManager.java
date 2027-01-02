@@ -45,6 +45,11 @@ public class StoryboardManager {
     private int mCurrentImgNum = -1;
     private final SparseBooleanArray mCachedImageNums = new SparseBooleanArray();
     private int mSeekDirection = DIRECTION_RIGHT;
+    private final Runnable mPreloadSheet0Task = () -> {
+        if (mStoryboard != null && mCacheSheets) {
+            preloadImage(0);
+        }
+    };
 
     public interface Callback {
         void onBitmapLoaded(Bitmap bitmap);
@@ -57,6 +62,7 @@ public class StoryboardManager {
     }
 
     public void init(Video video, long lengthMs) {
+        Utils.removeCallbacks(mPreloadSheet0Task);
         mLengthMs = lengthMs;
         mSeekPositions = null;
         mStoryboard = null;
@@ -104,6 +110,12 @@ public class StoryboardManager {
         mSeekPositions = new long[size];
         for (int i = 0; i < mSeekPositions.length; i++) {
             mSeekPositions[i] = i * (mLengthMs / mSeekPositions.length);
+        }
+        // Lazily prefetch sheet #0 (~35 KB, first 25-100 preview frames) 3 s into playback so
+        // scrubbing displays an immediate filmstrip preview with zero network stall.
+        if (mCacheSheets) {
+            Utils.removeCallbacks(mPreloadSheet0Task);
+            Utils.postDelayed(mPreloadSheet0Task, 3_000L);
         }
     }
 

@@ -34,6 +34,7 @@ public final class CardStyleData extends DataChangeBase {
     @SuppressLint("StaticFieldLeak")
     private static CardStyleData sInstance;
     private final AppPrefs mPrefs;
+    private final app.magora.sharedutils.prefs.BinaryPrefsStore mBinaryStore;
 
     private int mSkin = SKIN_MODERN_CARDLESS;
     private int mAccentIndex = 0; // Cobalt Blue default
@@ -48,12 +49,17 @@ public final class CardStyleData extends DataChangeBase {
 
     private CardStyleData(Context context) {
         mPrefs = context != null ? AppPrefs.instance(context) : null;
+        mBinaryStore = context != null
+                ? new app.magora.sharedutils.prefs.BinaryPrefsStore(
+                        new java.io.File(context.getFilesDir(), "card_style_v1.bin"))
+                : null;
         restoreData();
     }
 
     // Package-private for unit tests
     CardStyleData() {
         mPrefs = null;
+        mBinaryStore = null;
     }
 
     public static synchronized CardStyleData instance(Context context) {
@@ -168,6 +174,20 @@ public final class CardStyleData extends DataChangeBase {
     }
 
     private void restoreData() {
+        if (mBinaryStore != null && !mBinaryStore.isEmpty()) {
+            mSkin = mBinaryStore.getInt("skin", SKIN_MODERN_CARDLESS);
+            mAccentIndex = mBinaryStore.getInt("accent", 0);
+            mOledBlackCanvas = mBinaryStore.getBoolean("oled", false);
+            mFixedHorizonFocus = mBinaryStore.getBoolean("horizon", true);
+            mFocusDwellPrewarm = mBinaryStore.getBoolean("dwell", true);
+            mFocusStyle = mBinaryStore.getInt("focusStyle", FOCUS_STYLE_WHITE_RING);
+            mCompactNavigation = mBinaryStore.getBoolean("compactNav", true);
+            mLastDiscoverTabId = mBinaryStore.getInt("lastDiscover", app.magora.mediaserviceinterfaces.data.MediaGroup.TYPE_SHORTS);
+            mLastLibraryTabId = mBinaryStore.getInt("lastLibrary", app.magora.mediaserviceinterfaces.data.MediaGroup.TYPE_SUBSCRIPTIONS);
+            mCompactPlayerHud = mBinaryStore.getBoolean("compactHud", true);
+            sLiveFocusStyle = mFocusStyle;
+            return;
+        }
         if (mPrefs == null) {
             return;
         }
@@ -187,6 +207,19 @@ public final class CardStyleData extends DataChangeBase {
     }
 
     private void persistData() {
+        if (mBinaryStore != null) {
+            mBinaryStore.putInt("skin", mSkin);
+            mBinaryStore.putInt("accent", mAccentIndex);
+            mBinaryStore.putBoolean("oled", mOledBlackCanvas);
+            mBinaryStore.putBoolean("horizon", mFixedHorizonFocus);
+            mBinaryStore.putBoolean("dwell", mFocusDwellPrewarm);
+            mBinaryStore.putInt("focusStyle", mFocusStyle);
+            mBinaryStore.putBoolean("compactNav", mCompactNavigation);
+            mBinaryStore.putInt("lastDiscover", mLastDiscoverTabId);
+            mBinaryStore.putInt("lastLibrary", mLastLibraryTabId);
+            mBinaryStore.putBoolean("compactHud", mCompactPlayerHud);
+            mBinaryStore.commitAsync();
+        }
         if (mPrefs != null) {
             mPrefs.setData(PREF_KEY, Helpers.mergeData(
                     mSkin,

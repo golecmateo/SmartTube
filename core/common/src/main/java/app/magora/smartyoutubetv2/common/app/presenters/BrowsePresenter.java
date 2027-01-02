@@ -89,6 +89,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     private long mEwmaStepMs = 300L;
     private VideoGroup mLastFocusGroup;
     private int mLastFocusIndex = -1;
+    private boolean mHomeStaleActive;
+    private boolean mHomeUserMovedDuringStale;
     private final Runnable mFocusDwellPrewarm = () -> {
         Video focused = this.mCurrentVideo;
         if (focused == null || !focused.hasVideo() || focused.isLive || focused.videoId == null) {
@@ -320,8 +322,14 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         mSectionsMapping.put(MediaGroup.TYPE_NOTIFICATIONS, new BrowseSection(MediaGroup.TYPE_NOTIFICATIONS, getContext().getString(R.string.header_notifications), BrowseSection.TYPE_GRID, R.drawable.icon_notification, false));
         mSectionsMapping.put(MediaGroup.TYPE_PLAYBACK_QUEUE, new BrowseSection(MediaGroup.TYPE_PLAYBACK_QUEUE, getContext().getString(R.string.playback_queue_category_title), BrowseSection.TYPE_GRID, R.drawable.icon_queue, false));
 
-        mSectionsMapping.put(BrowseSection.ID_DISCOVER, new BrowseSection(BrowseSection.ID_DISCOVER, getContext().getString(R.string.header_discover), BrowseSection.TYPE_TABBED_HUB, R.drawable.icon_discover, false));
-        mSectionsMapping.put(BrowseSection.ID_LIBRARY, new BrowseSection(BrowseSection.ID_LIBRARY, getContext().getString(R.string.header_library), BrowseSection.TYPE_TABBED_HUB, R.drawable.icon_subscriptions, false));
+        BrowseSection discoverSection = new BrowseSection(BrowseSection.ID_DISCOVER, getContext().getString(R.string.header_discover), BrowseSection.TYPE_ROW, R.drawable.icon_discover, false);
+        discoverSection.setGroupHeader(true);
+        mSectionsMapping.put(BrowseSection.ID_DISCOVER, discoverSection);
+
+        BrowseSection librarySection = new BrowseSection(BrowseSection.ID_LIBRARY, getContext().getString(R.string.header_library), BrowseSection.TYPE_GRID, R.drawable.icon_subscriptions, false);
+        librarySection.setGroupHeader(true);
+        mSectionsMapping.put(BrowseSection.ID_LIBRARY, librarySection);
+        syncAccordionGroupTypes();
 
         if (getSidebarService().isSettingsSectionEnabled()) {
             mSectionsMapping.put(MediaGroup.TYPE_SETTINGS, new BrowseSection(MediaGroup.TYPE_SETTINGS, getContext().getString(R.string.header_settings), BrowseSection.TYPE_SETTINGS_GRID, R.drawable.icon_settings));
@@ -372,11 +380,22 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     public List<BrowseSection> getHubSubSections(int hubId) {
         int[] order = hubId == BrowseSection.ID_DISCOVER ? DISCOVER_TAB_ORDER : LIBRARY_TAB_ORDER;
         List<BrowseSection> tabs = new ArrayList<>(order.length);
+        app.magora.smartyoutubetv2.common.app.presenters.service.SidebarService sidebar = getSidebarService();
         for (int id : order) {
             BrowseSection s = mSectionsMapping.get(id);
-            if (s != null) {
+            if (s != null && (sidebar == null || sidebar.isSectionPinned(id))) {
                 tabs.add(s);
             }
+        }
+        if (sidebar != null && tabs.size() > 1) {
+            Collections.sort(tabs, (a, b) -> {
+                int idxA = sidebar.getSectionIndex(a.getId());
+                int idxB = sidebar.getSectionIndex(b.getId());
+                if (idxA == -1 && idxB == -1) return 0;
+                if (idxA == -1) return 1;
+                if (idxB == -1) return -1;
+                return Integer.compare(idxA, idxB);
+            });
         }
         return tabs;
     }
@@ -426,23 +445,93 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         return -1;
     }
 
+    private int mExpandedGroupId = -1;
+
+    public boolean isAccordionGroupId(int sectionId) {
+        return sectionId == BrowseSection.ID_DISCOVER || sectionId == BrowseSection.ID_LIBRARY;
+    }
+
+    public void toggleAccordionGroup(int groupId) {
+        if (!isAccordionGroupId(groupId) || getView() == null) {
+            return;
+        }
+        int activeChildId = getActiveHubSubSectionId(groupId);
+        BrowseSection child = mSectionsMapping.get(activeChildId);
+        if (child != null) {
+            mCurrentSection = child;
+        }
+        if (mExpandedGroupId == groupId) {
+            mExpandedGroupId = -1;
+        } else {
+            mExpandedGroupId = groupId;
+        }
+        syncAccordionGroupTypes();
+        initPinnedData();
+        refreshSections();
+    }
+
+    private void syncAccordionGroupTypes() {
+        syncGroupType(BrowseSection.ID_DISCOVER);
+        syncGroupType(BrowseSection.ID_LIBRARY);
+    }
+
+    private void syncGroupType(int groupId) {
+        BrowseSection group = mSectionsMapping.get(groupId);
+        if (group == null) {
+            return;
+        }
+        BrowseSection activeChild = mSectionsMapping.get(getActiveHubSubSectionId(groupId));
+        if (activeChild != null) {
+            group.setType(activeChild.getType());
+        }
+    }
+
     private void initPinnedSections() {
         mSections.clear();
+
+        // Reset child markers before rebuilding the rail.
+        for (BrowseSection mapped : mSectionsMapping.values()) {
+            if (mapped != null) {
+                mapped.setParentGroupId(0);
+                if (mapped.isGroupHeader()) {
+                    mapped.setGroupExpanded(false);
+                }
+            }
+        }
 
         Collection<Video> pinnedItems = getSidebarService().getPinnedItems();
 
         if (getContext() != null && CardStyleData.instance(getContext()).isCompactNavigationEnabled()) {
+            syncAccordionGroupTypes();
             BrowseSection home = mSectionsMapping.get(MediaGroup.TYPE_HOME);
             BrowseSection discover = mSectionsMapping.get(BrowseSection.ID_DISCOVER);
             BrowseSection library = mSectionsMapping.get(BrowseSection.ID_LIBRARY);
-            if (home != null) {
+            if (home != null && getSidebarService().isSectionPinned(MediaGroup.TYPE_HOME)) {
                 mSections.add(home);
             }
-            if (discover != null) {
+            List<BrowseSection> discoverChildren = getHubSubSections(BrowseSection.ID_DISCOVER);
+            if (discover != null && !discoverChildren.isEmpty()) {
+                boolean expanded = (mExpandedGroupId == BrowseSection.ID_DISCOVER);
+                discover.setGroupExpanded(expanded);
                 mSections.add(discover);
+                if (expanded) {
+                    for (BrowseSection child : discoverChildren) {
+                        child.setParentGroupId(BrowseSection.ID_DISCOVER);
+                        mSections.add(child);
+                    }
+                }
             }
-            if (library != null) {
+            List<BrowseSection> libraryChildren = getHubSubSections(BrowseSection.ID_LIBRARY);
+            if (library != null && !libraryChildren.isEmpty()) {
+                boolean expanded = (mExpandedGroupId == BrowseSection.ID_LIBRARY);
+                library.setGroupExpanded(expanded);
                 mSections.add(library);
+                if (expanded) {
+                    for (BrowseSection child : libraryChildren) {
+                        child.setParentGroupId(BrowseSection.ID_LIBRARY);
+                        mSections.add(child);
+                    }
+                }
             }
             for (Video item : pinnedItems) {
                 if (item != null && item.sectionId == -1) {
@@ -558,6 +647,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         // Refresh and restore last focus
+        int resolvedBoot = findSectionIndex(bootSectionId);
+        if (resolvedBoot != -1) {
+            mBootSectionIndex = resolvedBoot;
+        }
         int selectedSectionIndex = findSectionIndex(mCurrentSection != null ? mCurrentSection.getId() : -1);
         getView().selectSection(selectedSectionIndex != -1 ? selectedSectionIndex : mBootSectionIndex, false);
     }
@@ -679,8 +772,16 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         Utils.removeCallbacks(mFocusDwellPrewarm);
         long nowMs = SystemClock.elapsedRealtime();
         if (mLastFocusSelectMs > 0L) {
+            if (mHomeStaleActive) {
+                mHomeUserMovedDuringStale = true;
+            }
             mEwmaStepMs = app.magora.smartyoutubetv2.common.misc.NextVideoPreStager
                     .updateEwmaStepMs(mEwmaStepMs, nowMs - mLastFocusSelectMs);
+        }
+        if (item != null && item.getGroup() != null) {
+            int rowPos = Math.max(0, item.getGroup().getPosition());
+            int colPos = item.getGroup().getVideos() != null ? Math.max(0, item.getGroup().getVideos().indexOf(item)) : 0;
+            app.magora.smartyoutubetv2.common.misc.FovealPriorityTracker.setFocused(rowPos, colPos);
         }
         mLastFocusSelectMs = nowMs;
         if (item != null && item.hasVideo() && !item.isLive && getContext() != null
@@ -780,6 +881,16 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             mCurrentSection = mSectionsMapping.get(getActiveHubSubSectionId(sectionId));
         } else {
             mCurrentSection = findSectionById(sectionId);
+            if (getContext() != null && CardStyleData.instance(getContext()).isCompactNavigationEnabled()) {
+                int parentHub = findHubForSubSection(sectionId);
+                if (parentHub == BrowseSection.ID_DISCOVER) {
+                    CardStyleData.instance(getContext()).setLastDiscoverTabId(sectionId);
+                    syncGroupType(BrowseSection.ID_DISCOVER);
+                } else if (parentHub == BrowseSection.ID_LIBRARY) {
+                    CardStyleData.instance(getContext()).setLastLibraryTabId(sectionId);
+                    syncGroupType(BrowseSection.ID_LIBRARY);
+                }
+            }
         }
         mCurrentVideo = null; // fast scroll through the sections (fix empty selected item)
         updateCurrentSection();
@@ -803,15 +914,48 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     public void moveSectionUp(BrowseSection section) {
+        if (section == null) {
+            return;
+        }
         mCurrentSection = section; // move current focus
-        getSidebarService().moveSectionUp(section.getId());
+        if (!moveAccordionChild(section, -1)) {
+            getSidebarService().moveSectionUp(section.getId());
+        }
         updateSections();
     }
 
     public void moveSectionDown(BrowseSection section) {
+        if (section == null) {
+            return;
+        }
         mCurrentSection = section; // move current focus
-        getSidebarService().moveSectionDown(section.getId());
+        if (!moveAccordionChild(section, 1)) {
+            getSidebarService().moveSectionDown(section.getId());
+        }
         updateSections();
+    }
+
+    private boolean moveAccordionChild(BrowseSection section, int delta) {
+        if (getContext() == null || !CardStyleData.instance(getContext()).isCompactNavigationEnabled()) {
+            return false;
+        }
+        int hubId = findHubForSubSection(section.getId());
+        if (hubId == -1) {
+            return false;
+        }
+        List<BrowseSection> siblings = getHubSubSections(hubId);
+        int pos = -1;
+        for (int i = 0; i < siblings.size(); i++) {
+            if (siblings.get(i).getId() == section.getId()) {
+                pos = i;
+                break;
+            }
+        }
+        int neighbor = pos + delta;
+        if (pos != -1 && neighbor >= 0 && neighbor < siblings.size()) {
+            getSidebarService().swapSections(section.getId(), siblings.get(neighbor).getId());
+        }
+        return true;
     }
 
     public void renameSection(BrowseSection section) {
@@ -944,6 +1088,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     private void updateSection(BrowseSection section) {
+        if (section != null && getContext() != null) {
+            app.magora.smartyoutubetv2.common.misc.LocalMarkovPrefetcher
+                    .instance(getContext()).onSectionVisited(section.getId());
+        }
         switch (section.getType()) {
             case BrowseSection.TYPE_GRID:
             case BrowseSection.TYPE_SHORTS_GRID:
@@ -1037,6 +1185,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         final String accountKey = getSignInService().getSelectedAccount() != null
                 ? String.valueOf(getSignInService().getSelectedAccount().getId()) : "anon";
         boolean paintedStaleHome = false;
+        int cachedRowCount = 0;
+        mHomeStaleActive = false;
+        mHomeUserMovedDuringStale = false;
         if (isHome) {
             List<VideoGroup> cachedRows = app.magora.smartyoutubetv2.common.misc.HomeSnapshotStore
                     .loadSync(getContext(), accountKey, section);
@@ -1046,9 +1197,13 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 }
                 getView().showProgressBar(false);
                 paintedStaleHome = true;
+                cachedRowCount = cachedRows.size();
+                mHomeStaleActive = true;
             }
         }
         final boolean hadStalePaint = paintedStaleHome;
+        final int initialCachedRows = cachedRowCount;
+        final java.util.concurrent.atomic.AtomicBoolean firstLiveBatch = new java.util.concurrent.atomic.AtomicBoolean(true);
 
         // Custom Home Row Composer: prepend user-pinned History / Subscriptions / Watch Later rows on Home.
         if (isHome && getSignInService().isSigned()) {
@@ -1061,22 +1216,26 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                             getView().showProgressBar(false);
 
                             filterHomeIfNeeded(mediaGroups);
-                            if (hadStalePaint && !mediaGroups.isEmpty()) {
-                                VideoGroup liveReset = VideoGroup.from(section);
-                                liveReset.setAction(VideoGroup.ACTION_REPLACE);
-                                getView().updateSection(liveReset);
-                                beginSnapshotForSection(section);
-                                groupIndex.set(-1);
+                            boolean isFirstLive = !mediaGroups.isEmpty() && firstLiveBatch.compareAndSet(true, false);
+                            boolean userAlreadyBrowsingStale = isFirstLive && hadStalePaint && mHomeUserMovedDuringStale;
+                            if (isFirstLive) {
+                                mHomeStaleActive = false;
+                                if (hadStalePaint) {
+                                    // Surgical keyed reconciliation strictly on Batch #1 (never wipe Batch #1 when Batch #2 arrives!).
+                                    beginSnapshotForSection(section);
+                                    groupIndex.set(-1);
+                                }
                             }
 
-                            List<VideoGroup> freshHomeGroups = isHome ? new ArrayList<>(mediaGroups.size()) : null;
+                            List<VideoGroup> freshHomeGroups = (isHome && isFirstLive) ? new ArrayList<>(mediaGroups.size()) : null;
                             for (MediaGroup mediaGroup : mediaGroups) {
                                 if (mediaGroup.isEmpty()) {
                                     Log.e(TAG, "loadRowsHeader: MediaGroup is empty. Group Name: " + mediaGroup.getTitle());
                                     continue;
                                 }
 
-                                VideoGroup videoGroup = VideoGroup.from(mediaGroup, section, groupIndex.incrementAndGet());
+                                int rowIdx = groupIndex.incrementAndGet();
+                                VideoGroup videoGroup = VideoGroup.from(mediaGroup, section, rowIdx);
 
                                 if (TextUtils.isEmpty(videoGroup.getTitle())) {
                                     videoGroup.setTitle(getContext().getString(R.string.suggestions));
@@ -1086,6 +1245,14 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                                 recordSnapshotGroup(section, videoGroup);
                                 if (freshHomeGroups != null) {
                                     freshHomeGroups.add(videoGroup);
+                                }
+                                if (isFirstLive && hadStalePaint && rowIdx < initialCachedRows) {
+                                    // Anti-yank guardrail: if user already navigated into cached rows,
+                                    // keep visible top rows steady so cards never jump under their cursor.
+                                    if (userAlreadyBrowsingStale) {
+                                        continue;
+                                    }
+                                    videoGroup.setAction(VideoGroup.ACTION_RECONCILE);
                                 }
                                 getView().updateSection(videoGroup);
                                 app.magora.smartyoutubetv2.common.utils.FrameBudgetScheduler.instance()
@@ -1508,20 +1675,28 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return -1;
         }
 
-        int resolvedId = sectionId;
+        int exact = findExactSectionIndex(sectionId);
+        if (exact != -1) {
+            return exact;
+        }
+
         if (getContext() != null && CardStyleData.instance(getContext()).isCompactNavigationEnabled()) {
             int hubId = findHubForSubSection(sectionId);
             if (hubId != -1) {
-                resolvedId = hubId;
+                return findExactSectionIndex(hubId);
             }
         }
 
+        return -1;
+    }
+
+    private int findExactSectionIndex(int targetId) {
         int sectionIndex = -1;
 
         for (BrowseSection section : mErrorSections) {
             if (section.isEnabled()) {
                 sectionIndex++;
-                if (section.getId() == resolvedId) {
+                if (section.getId() == targetId) {
                     return sectionIndex;
                 }
             }
@@ -1530,7 +1705,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         for (BrowseSection section : mSections) {
             if (section.isEnabled()) {
                 sectionIndex++;
-                if (section.getId() == resolvedId) {
+                if (section.getId() == targetId) {
                     return sectionIndex;
                 }
             }
@@ -1674,6 +1849,14 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 CardStyleData.instance(getContext()).setLastDiscoverTabId(sectionId);
             } else if (hubId == BrowseSection.ID_LIBRARY) {
                 CardStyleData.instance(getContext()).setLastLibraryTabId(sectionId);
+            }
+            if (hubId != -1 && mExpandedGroupId != hubId) {
+                mExpandedGroupId = hubId;
+                syncAccordionGroupTypes();
+                if (getView() != null) {
+                    initPinnedData();
+                    refreshSections();
+                }
             }
         }
 

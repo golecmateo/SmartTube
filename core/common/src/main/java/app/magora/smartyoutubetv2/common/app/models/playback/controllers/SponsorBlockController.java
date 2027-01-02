@@ -39,6 +39,7 @@ public class SponsorBlockController extends BasePlayerController {
     private MediaItemService mMediaItemService;
     private List<SponsorSegment> mOriginalSegments;
     private List<SponsorSegment> mActiveSegments;
+    private app.magora.smartyoutubetv2.common.misc.SegmentIndex mSegmentIndex;
     private long mLastSkipPosMs;
     private long mLastPreStagedEndMs = -1L;
     private boolean mSkipExclude;
@@ -326,6 +327,7 @@ public class SponsorBlockController extends BasePlayerController {
         mOriginalSegments = segments;
 
         mActiveSegments = new ArrayList<>(segments);
+        mSegmentIndex = app.magora.smartyoutubetv2.common.misc.SegmentIndex.fromSponsorSegments(mActiveSegments);
 
         if (getSponsorBlockData().isColorMarkersEnabled()) {
             getPlayer().setSeekBarSegments(toSeekBarSegments(segments));
@@ -374,6 +376,7 @@ public class SponsorBlockController extends BasePlayerController {
         // Skip each segment only once
         if (foundSegments != null && getSponsorBlockData().isDontSkipSegmentAgainEnabled()) {
             mActiveSegments.removeAll(foundSegments);
+            mSegmentIndex = app.magora.smartyoutubetv2.common.misc.SegmentIndex.fromSponsorSegments(mActiveSegments);
         }
 
         scheduleNextSegmentCheck();
@@ -390,22 +393,35 @@ public class SponsorBlockController extends BasePlayerController {
 
         long positionMs = getPlayer().getPositionMs();
         long nextDelayMediaMs = Long.MAX_VALUE;
-        SponsorSegment nextUpcomingSeg = null;
+        long nextUpcomingEndMs = -1L;
         boolean insideSegment = false;
 
-        for (int i = 0, n = mActiveSegments.size(); i < n; i++) {
-            SponsorSegment seg = mActiveSegments.get(i);
-            long startMs = seg.getStartMs();
-            long endMs = seg.getEndMs();
-            if (positionMs >= startMs && positionMs <= endMs) {
+        app.magora.smartyoutubetv2.common.misc.SegmentIndex index = mSegmentIndex;
+        if (index != null && index.size() > 0) {
+            if (index.findContaining(positionMs) >= 0) {
                 insideSegment = true;
-                break;
+            } else {
+                int nextIdx = index.findNextStartAfter(positionMs);
+                if (nextIdx >= 0) {
+                    nextDelayMediaMs = index.getStartMs(nextIdx) - positionMs;
+                    nextUpcomingEndMs = index.getEndMs(nextIdx);
+                }
             }
-            if (startMs > positionMs) {
-                long delta = startMs - positionMs;
-                if (delta < nextDelayMediaMs) {
-                    nextDelayMediaMs = delta;
-                    nextUpcomingSeg = seg;
+        } else {
+            for (int i = 0, n = mActiveSegments.size(); i < n; i++) {
+                SponsorSegment seg = mActiveSegments.get(i);
+                long startMs = seg.getStartMs();
+                long endMs = seg.getEndMs();
+                if (positionMs >= startMs && positionMs <= endMs) {
+                    insideSegment = true;
+                    break;
+                }
+                if (startMs > positionMs) {
+                    long delta = startMs - positionMs;
+                    if (delta < nextDelayMediaMs) {
+                        nextDelayMediaMs = delta;
+                        nextUpcomingEndMs = endMs;
+                    }
                 }
             }
         }
@@ -421,8 +437,10 @@ public class SponsorBlockController extends BasePlayerController {
             float speed = Math.max(0.25f, getPlayer().getSpeed());
             long preSkipLeadMs = computeAdaptivePreSkipLeadMs(
                     com.google.android.exoplayer2.ext.okhttp.HedgedSabrTransport.getEmaTtfbMs());
-            if (nextUpcomingSeg != null && nextDelayMediaMs <= preSkipLeadMs && nextDelayMediaMs > 300L) {
-                long targetEndMs = coalesceAdjacentEndMs(nextUpcomingSeg.getEndMs(), mActiveSegments);
+            if (nextUpcomingEndMs >= 0L && nextDelayMediaMs <= preSkipLeadMs && nextDelayMediaMs > 300L) {
+                long targetEndMs = index != null
+                        ? index.coalesceAdjacentEndMs(nextUpcomingEndMs, 1_500L)
+                        : coalesceAdjacentEndMs(nextUpcomingEndMs, mActiveSegments);
                 if (targetEndMs != mLastPreStagedEndMs
                         && targetEndMs > getPlayer().getBufferedPositionMs() + 500L) {
                     mLastPreStagedEndMs = targetEndMs;

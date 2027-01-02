@@ -86,8 +86,10 @@
     <!-- MOD: Zoom factor of focused button (SearchOrbView, default: 120%) -->
     <!--<item name="lb_search_orb_focused_zoom" type="fraction">120%</item>-->
 
-    <!-- MOD: Zoom factor of focused sidebar header (default: 1.2) -->
-    <!--<item format="float" name="lb_browse_header_select_scale" type="dimen">1.2</item>-->
+    <!-- Calm tactile zoom factor + legible text size so long localized sidebar labels never clip -->
+    <item format="float" name="lb_browse_header_select_scale" type="dimen">1.04</item>
+    <dimen name="lb_browse_header_text_size">15sp</dimen>
+    <dimen name="lb_browse_headers_vertical_spacing">4dp</dimen>
 
     <!--
     Space between cards. Origin: 8dp More info:

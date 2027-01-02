@@ -159,6 +159,19 @@ public class SidebarService implements ProfileChangeListener {
         shiftSection(sectionId, 1);
     }
 
+    /**
+     * Swaps two sections directly in the persisted order so reordering adjacent items inside an
+     * accordion group moves in a single step even when other groups sit between them in storage.
+     */
+    public void swapSections(int sectionIdA, int sectionIdB) {
+        int idxA = findPinnedItemIndex(sectionIdA);
+        int idxB = findPinnedItemIndex(sectionIdB);
+        if (idxA != -1 && idxB != -1 && idxA != idxB) {
+            Collections.swap(mPinnedItems, idxA, idxB);
+            persistState();
+        }
+    }
+
     public boolean canMoveSectionUp(int sectionId) {
         return canShiftSection(sectionId, -1);
     }

@@ -49,8 +49,22 @@ public class TagCardView extends BaseCardView {
     }
 
     public void setCardIcon(int resource) {
-        mResultImage.setVisibility(View.VISIBLE);
-        mResultImage.setImageDrawable(ContextCompat.getDrawable(getContext(), resource));
+        if (mResultImage == null) {
+            return;
+        }
+        if (resource > 0) {
+            mResultImage.setVisibility(View.VISIBLE);
+            mResultImage.setImageDrawable(ContextCompat.getDrawable(getContext(), resource));
+        } else {
+            mResultImage.setVisibility(View.GONE);
+            mResultImage.setImageDrawable(null);
+        }
+    }
+
+    public void setIconTint(int color) {
+        if (mResultImage != null) {
+            mResultImage.setColorFilter(color);
+        }
     }
 
     private static Context getStyledContext(Context context, AttributeSet attrs, int defStyleAttr) {

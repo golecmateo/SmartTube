@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MAGORA | Ultra-Light Ad-Free YouTube Client for Android TV</title>
+  <meta name="description" content="MAGORA is an open-source, ultra-low-RAM, 60 fps ad-free YouTube client built for Android TV." />
+  <style>
+    :root {
+      --canvas: #0A0B0E;
+      --surface-1: #12151C;
+      --surface-2: #1A1F2B;
+      --hairline: rgba(255, 255, 255, 0.08);
+      --ink: #F2F4F8;
+      --ink-muted: #9AA3B5;
+      --accent: #3B82F6;
+      --accent-ice: #93C5FD;
+      --amber: #F59E0B;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 50% -10%, rgba(59, 130, 246, 0.16), transparent 55%), var(--canvas);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1060px; margin: 0 auto; padding: 32px 24px 80px; }
+    nav {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-bottom: 48px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; text-decoration: none; color: var(--ink); }
+    .brand img { height: 36px; width: auto; }
+    .brand span { font-size: 1.2rem; font-weight: 700; letter-spacing: 0.16em; }
+    .nav-links { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
+    .nav-links a { color: var(--ink-muted); text-decoration: none; font-size: 0.95rem; transition: color 0.15s; }
+    .nav-links a:hover { color: var(--ink); }
+    .hero { text-align: center; padding: 24px 0 48px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.35);
+      color: var(--accent-ice); padding: 6px 14px; border-radius: 999px;
+      font-size: 0.85rem; font-weight: 600; margin-bottom: 22px;
+    }
+    .hero h1 {
+      font-size: clamp(2.2rem, 5vw, 3.6rem); font-weight: 800; letter-spacing: -0.02em;
+      line-height: 1.12; margin-bottom: 18px;
+    }
+    .hero p {
+      max-width: 680px; margin: 0 auto 32px; color: var(--ink-muted); font-size: 1.12rem;
+    }
+    .cta-row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 13px 24px; border-radius: 999px; text-decoration: none;
+      font-weight: 600; font-size: 0.98rem; transition: transform 0.15s, background 0.15s;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary { background: var(--accent); color: #fff; box-shadow: 0 8px 28px rgba(59, 130, 246, 0.35); }
+    .btn-primary:hover { background: #2563EB; }
+    .btn-ghost { background: var(--surface-1); color: var(--ink); border: 1px solid var(--hairline); }
+    .btn-ghost:hover { background: var(--surface-2); }
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 16px; margin: 36px 0 60px;
+    }
+    .stat {
+      background: var(--surface-1); border: 1px solid var(--hairline);
+      border-radius: var(--radius); padding: 22px;
+    }
+    .stat .val { font-size: 2rem; font-weight: 800; color: var(--ink); line-height: 1.1; }
+    .stat .val em { font-style: normal; color: var(--accent-ice); }
+    .stat .lbl { font-size: 0.92rem; color: var(--ink-muted); margin-top: 6px; }
+    .stat .sub { font-size: 0.8rem; color: var(--amber); margin-top: 4px; font-weight: 600; }
+    section { margin-top: 64px; }
+    section h2 { font-size: 1.65rem; font-weight: 700; margin-bottom: 18px; }
+    .gallery {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 18px;
+    }
+    @media (max-width: 520px) {
+      .gallery { grid-template-columns: 1fr; }
+    }
+    .shot {
+      background: var(--surface-1); border: 1px solid var(--hairline);
+      border-radius: var(--radius); overflow: hidden;
+    }
+    .shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+    .shot figcaption { padding: 14px 18px; font-size: 0.9rem; color: var(--ink-muted); }
+    .shot figcaption strong { color: var(--ink); }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px;
+    }
+    .card {
+      background: var(--surface-1); border: 1px solid var(--hairline);
+      border-radius: var(--radius); padding: 22px;
+    }
+    .card h3 { font-size: 1.08rem; margin-bottom: 8px; color: var(--ink); }
+    .card p { font-size: 0.94rem; color: var(--ink-muted); }
+    table {
+      width: 100%; border-collapse: collapse; background: var(--surface-1);
+      border: 1px solid var(--hairline); border-radius: var(--radius); overflow: hidden;
+      font-size: 0.94rem;
+    }
+    th, td { padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--hairline); }
+    th { color: var(--ink-muted); font-weight: 600; background: rgba(255, 255, 255, 0.02); }
+    td.hi { color: var(--accent-ice); font-weight: 700; }
+    .downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+    .dl-card {
+      background: var(--surface-1); border: 1px solid var(--hairline); border-radius: var(--radius);
+      padding: 18px; text-decoration: none; color: var(--ink); display: block;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .dl-card:hover { border-color: var(--accent); background: var(--surface-2); }
+    .dl-card strong { display: block; font-size: 1rem; margin-bottom: 4px; }
+    .dl-card span { font-size: 0.86rem; color: var(--ink-muted); }
+    footer {
+      margin-top: 76px; padding-top: 24px; border-top: 1px solid var(--hairline);
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      color: var(--ink-muted); font-size: 0.88rem;
+    }
+    footer a { color: var(--ink-muted); text-decoration: none; }
+    footer a:hover { color: var(--ink); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="https://github.com/golecmateo/MAGORA">
+        <img src="logo.svg" alt="MAGORA logo" />
+        <span>MAGORA</span>
+      </a>
+      <div class="nav-links">
+        <a href="#screenshots">Screenshots</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+        <a href="https://github.com/golecmateo/MAGORA">GitHub</a>
+      </div>
+    </nav>
+
+    <header class="hero">
+      <div class="pill">Open Source Android TV Client · v1.1.0 · GPL-3.0 · Zero Google Services</div>
+      <h1>Smooth 60 fps YouTube<br/>for Every Android TV.</h1>
+      <p>
+        MAGORA is an ultra-lightweight, ad-free YouTube client built from the ground up for low RAM,
+        low CPU load, calm 10-foot living-room navigation, and instant playback on everything from
+        1 GB budget TVs to 4K HDR streaming boxes.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/golecmateo/MAGORA/releases/latest">Download Latest APK (v1.1.0)</a>
+        <a class="btn btn-ghost" href="https://github.com/golecmateo/MAGORA/blob/master/docs/ARCHITECTURE.md">Technical Benchmarks</a>
+      </div>
+    </header>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="val">53.8 <em>MB</em></div>
+        <div class="lbl">1080p60 Playback RAM (PSS)</div>
+        <div class="sub">8.4x less than Electric Eel</div>
+      </div>
+      <div class="stat">
+        <div class="val">1.86 <em>MB</em></div>
+        <div class="lbl">Playback GPU Memory</div>
+        <div class="sub">15.6x less GPU RAM</div>
+      </div>
+      <div class="stat">
+        <div class="val">0.74 <em>s</em></div>
+        <div class="lbl">Cold App Startup</div>
+        <div class="sub">5.5x faster launch</div>
+      </div>
+      <div class="stat">
+        <div class="val">15.5 <em>MB</em></div>
+        <div class="lbl">32-bit TV Split APK</div>
+        <div class="sub">Zero Firebase or GMS bloat</div>
+      </div>
+    </div>
+
+    <section id="screenshots">
+      <h2>Calm Living-Room Interface</h2>
+      <p style="color: var(--ink-muted); margin-bottom: 18px;">
+        Captured directly on a budget 935 MB RAM Android 14 TV running MAGORA v1.1.0.
+      </p>
+      <div class="gallery">
+        <figure class="shot">
+          <img src="screenshots/browse_home.png" alt="MAGORA Home screen" loading="lazy" />
+          <figcaption><strong>Home Screen:</strong> Full-bleed rows, crisp 4K HDR badges, white focus rings, and subtle color-matched OKLCH ambient glow.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="screenshots/discover_rail.png" alt="MAGORA Stationary Auto-Accordion Left Rail" loading="lazy" />
+          <figcaption><strong>Stationary Auto-Accordion Rail:</strong> Expandable Discover &amp; My Library groups with custom reordering and persistent top orbs.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="screenshots/player_hud.png" alt="MAGORA Player HUD" loading="lazy" />
+          <figcaption><strong>Player HUD:</strong> Clear visual hierarchy, inline Like/Dislike/Comment pills, Most Replayed waveform, and decluttered controls.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="screenshots/settings.png" alt="MAGORA Consolidated Settings" loading="lazy" />
+          <figcaption><strong>Consolidated Settings:</strong> Full-width instant settings search bar above a clean 9-category grid.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="benchmarks">
+      <h2>Live Hardware Benchmarks</h2>
+      <p style="color: var(--ink-muted); margin-bottom: 18px;">
+        Measured back-to-back on the exact same 935 MB RAM Android 14 TV playing the same 1080p 60 fps VP9 stream.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th>Stock SmartTube</th>
+            <th>Electric Eel</th>
+            <th>MAGORA (v1.1.0)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Memory while browsing (PSS)</td>
+            <td>~220 MB</td>
+            <td>385 MB</td>
+            <td class="hi">54.9 MB</td>
+          </tr>
+          <tr>
+            <td>Memory during 1080p60 video (PSS)</td>
+            <td>226 MB</td>
+            <td>451 MB</td>
+            <td class="hi">53.8 MB</td>
+          </tr>
+          <tr>
+            <td>GPU memory during playback</td>
+            <td>~29 MB</td>
+            <td>29.1 MB</td>
+            <td class="hi">1.86 MB</td>
+          </tr>
+          <tr>
+            <td>CPU load during 1080p60 video</td>
+            <td>136%</td>
+            <td>73%</td>
+            <td class="hi">36% to 39%</td>
+          </tr>
+          <tr>
+            <td>Cold startup time</td>
+            <td>1.64 s</td>
+            <td>4.06 s</td>
+            <td class="hi">0.74 to 0.84 s</td>
+          </tr>
+          <tr>
+            <td>Scrolling stutter (jank)</td>
+            <td>15.0%</td>
+            <td>19.9%</td>
+            <td class="hi">3.3%</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="features">
+      <h2>Engineered for the Living Room</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>High-Efficiency Playback Engine</h3>
+          <p>Single-socket multiplexed SABR streaming, BOLA-E adaptive bitrate control with Holt trend forecasting, warm adaptive codec reuse, 5-second RAM-only short rewinds, and AV1/Dolby Vision HDR support.</p>
+        </div>
+        <div class="card">
+          <h3>Broadcast-Grade Audio DSP</h3>
+          <p>True ITU-R BS.1770-4 K-weighted loudness normalization (-16 LUFS) with per-channel memory, Late-Night Cinema DRC, Wiener-entropy Smart Silence Accelerator, and per-device Bluetooth/HDMI lip-sync profiles.</p>
+        </div>
+        <div class="card">
+          <h3>Calm, Cohesive 10-Foot UI</h3>
+          <p>Stationary Auto-Accordion Left Rail with custom reordering, OKLCH ambient cinema focus glow, tight 2-row Search history pills, Reddit-style threaded comments, dual subtitles, and flicker-free keyed feed updates.</p>
+        </div>
+        <div class="card">
+          <h3>Ad-Free &amp; Privacy First</h3>
+          <p>Built-in SponsorBlock, DeArrow, Return YouTube Dislike, AI-upscaled video blocker, offline QR sign-in, optional local LAN Phone Companion, and zero Google Services or Firebase threads.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="download">
+      <h2>Download MAGORA v1.1.0</h2>
+      <p style="color: var(--ink-muted); margin-bottom: 18px;">
+        Standalone package ID (<code>app.magora.tv</code>) installs cleanly alongside any other TV app. In-app updates pull directly from GitHub Releases.
+      </p>
+      <div class="downloads">
+        <a class="dl-card" href="https://github.com/golecmateo/MAGORA/releases/latest">
+          <strong>armeabi-v7a (Recommended)</strong>
+          <span>~15.5 MB · Best for most Android TVs, Fire TV Sticks &amp; Chromecast</span>
+        </a>
+        <a class="dl-card" href="https://github.com/golecmateo/MAGORA/releases/latest">
+          <strong>arm64-v8a</strong>
+          <span>~17.0 MB · Best for 64-bit boxes like Nvidia Shield TV Pro</span>
+        </a>
+        <a class="dl-card" href="https://github.com/golecmateo/MAGORA/releases/latest">
+          <strong>Universal APK</strong>
+          <span>~25.1 MB · Works on any Android TV architecture</span>
+        </a>
+      </div>
+    </section>
+
+    <footer>
+      <span>MAGORA · Built on SmartTube · GPL-3.0 License</span>
+      <span>
+        <a href="https://github.com/golecmateo/MAGORA">Source Code</a> ·
+        <a href="https://github.com/golecmateo/MAGORA/releases/latest">Releases</a> ·
+        <a href="https://github.com/golecmateo/MAGORA/blob/master/docs/ARCHITECTURE.md">Architecture</a>
+      </span>
+    </footer>
+  </div>
+</body>
+</html>

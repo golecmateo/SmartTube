@@ -5,28 +5,44 @@
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
     android:paddingStart="12dp"
-    android:paddingEnd="14dp"
+    android:paddingEnd="12dp"
     android:paddingTop="8dp"
     android:paddingBottom="8dp"
     android:orientation="horizontal">
 
+    <View
+        android:id="@+id/header_child_guide"
+        android:layout_width="2dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="10dp"
+        android:visibility="gone" />
+
     <ImageView
         android:id="@+id/header_icon"
-        android:layout_width="28dp"
-        android:layout_height="28dp"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
         android:contentDescription="@string/header_icon" />
 
     <app.magora.smartyoutubetv2.tv.ui.widgets.marqueetextviewcompat.HeaderMarqueeTextViewCompat
         android:id="@+id/header_label"
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:layout_marginStart="11dp"
 
         android:singleLine="true"
-        android:maxWidth="108dp"
+        android:maxWidth="168dp"
         android:marqueeRepeatLimit="marquee_forever"
         android:ellipsize="marquee"
         android:scrollHorizontally="true"
 
         style="@style/TextAppearance.Leanback.Header"/>
+
+    <TextView
+        android:id="@+id/header_chevron"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:textSize="13sp"
+        android:visibility="gone" />
 </androidx.leanback.widget.NonOverlappingLinearLayout>

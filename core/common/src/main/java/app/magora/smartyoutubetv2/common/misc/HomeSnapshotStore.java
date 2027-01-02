@@ -32,7 +32,8 @@ public final class HomeSnapshotStore {
     private static final int MAGIC = 0x4D475231; // "MGR1"
     private static final int MAX_ROWS = 2;
     private static final int MAX_CARDS_PER_ROW = 12;
-    private static final long TTL_MS = 12L * 60L * 60L * 1_000L;
+    // Short 10-minute SWR window: keeps instant-paint accurate so stale hours-old cards never swap in.
+    private static final long TTL_MS = 10L * 60L * 1_000L;
     private static final String FILE_NAME = "home_swr_snapshot.bin";
 
     private static final ExecutorService IO_EXEC = Executors.newSingleThreadExecutor(r -> {
