@@ -11,6 +11,9 @@ public class BrowseSection {
     public static final int TYPE_MULTI_GRID = 3;
     public static final int TYPE_ERROR = 4;
     public static final int TYPE_SHORTS_GRID = 5;
+    public static final int TYPE_TABBED_HUB = 6;
+    public static final int ID_DISCOVER = -101;
+    public static final int ID_LIBRARY = -102;
     private static final int MAX_TITLE_LENGTH_CHARS = 30;
     private final int mId;
     private String mTitle;

@@ -75,7 +75,8 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         final CharSequence title = mDialogTitle;
         if (!TextUtils.isEmpty(title)) {
             final TextView titleView = view.findViewById(R.id.decor_title);
-            titleView.setText(title);
+            String cleanTitle = title.toString().replace("\uD83D\uDCAC", "").replace("  ", " ").trim();
+            titleView.setText(cleanTitle);
         }
 
         if (mCommentsReceiver == null) {

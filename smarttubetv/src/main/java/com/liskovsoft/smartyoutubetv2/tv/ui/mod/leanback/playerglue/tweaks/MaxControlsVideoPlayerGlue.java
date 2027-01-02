@@ -27,6 +27,7 @@ public abstract class MaxControlsVideoPlayerGlue<T extends PlayerAdapter>
     private String mQualityInfo;
     private Video mVideo;
     private LiveStateProvider mLiveStateProvider;
+    private android.graphics.drawable.Drawable mChannelAvatarDrawable;
     private WeakReference<PlaybackTransportRowPresenter.ViewHolder> mTransportViewHolder;
     private WeakReference<AbstractDetailsDescriptionPresenter.ViewHolder> mDescriptionViewHolder;
 
@@ -60,9 +61,13 @@ public abstract class MaxControlsVideoPlayerGlue<T extends PlayerAdapter>
                         titleTv.setText(glue.getTitle());
 
                         android.widget.TextView subTv = viewHolder.getSubtitle();
-                        subTv.setTextColor(0xFFCFD4DD);
+                        subTv.setTextColor(0xFFB8BDC9);
                         subTv.setShadowLayer(3f, 0f, 1f, 0xCC000000);
+                        subTv.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                        subTv.setSingleLine(true);
+                        subTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
                         subTv.setText(glue.getSubtitle());
+                        applyChannelAvatarToSubtitle(subTv);
                         // MOD: add extra title line
                         //viewHolder.getBody().setText(glue.getBody());
                     }
@@ -136,6 +141,26 @@ public abstract class MaxControlsVideoPlayerGlue<T extends PlayerAdapter>
 
         if (getTransportViewHolder() != null) {
             getTransportViewHolder().setQualityInfo(info);
+        }
+    }
+
+    public void setChannelAvatarDrawable(android.graphics.drawable.Drawable avatar) {
+        mChannelAvatarDrawable = avatar;
+        AbstractDetailsDescriptionPresenter.ViewHolder vh = getDescriptionViewHolder();
+        if (vh != null && vh.getSubtitle() != null) {
+            applyChannelAvatarToSubtitle(vh.getSubtitle());
+        }
+    }
+
+    private void applyChannelAvatarToSubtitle(android.widget.TextView subTv) {
+        if (mChannelAvatarDrawable != null) {
+            float d = subTv.getResources().getDisplayMetrics().density;
+            int sz = Math.round(22f * d);
+            mChannelAvatarDrawable.setBounds(0, 0, sz, sz);
+            subTv.setCompoundDrawablePadding(Math.round(8f * d));
+            subTv.setCompoundDrawablesRelative(mChannelAvatarDrawable, null, null, null);
+        } else {
+            subTv.setCompoundDrawablesRelative(null, null, null, null);
         }
     }
 

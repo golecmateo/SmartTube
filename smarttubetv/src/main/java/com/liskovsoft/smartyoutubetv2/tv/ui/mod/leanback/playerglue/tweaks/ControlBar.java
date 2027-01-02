@@ -133,11 +133,12 @@ class ControlBar extends LinearLayout {
         }
 
         int totalExtraMargin = 0;
+        int minGap = Math.round(8f * getResources().getDisplayMetrics().density);
         for (int i = 0; i < getChildCount() - 1; i++) {
             View first = getChildAt(i);
             View second = getChildAt(i+1);
             int measuredWidth = first.getMeasuredWidth() + second.getMeasuredWidth();
-            int marginStart = mChildMarginFromCenter - measuredWidth / 2;
+            int marginStart = Math.max(minGap, mChildMarginFromCenter - measuredWidth / 2);
             LayoutParams lp = (LayoutParams) second.getLayoutParams();
             int extraMargin = marginStart - lp.getMarginStart();
             lp.setMarginStart(marginStart);

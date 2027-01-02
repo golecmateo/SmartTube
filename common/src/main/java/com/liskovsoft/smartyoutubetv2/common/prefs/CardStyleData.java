@@ -36,11 +36,15 @@ public final class CardStyleData extends DataChangeBase {
     private final AppPrefs mPrefs;
 
     private int mSkin = SKIN_MODERN_CARDLESS;
-    private int mAccentIndex = 0; // Crimson default
+    private int mAccentIndex = 0; // Cobalt Blue default
     private boolean mOledBlackCanvas = false;
     private boolean mFixedHorizonFocus = true;
     private boolean mFocusDwellPrewarm = true;
     private int mFocusStyle = FOCUS_STYLE_WHITE_RING;
+    private boolean mCompactNavigation = true;
+    private int mLastDiscoverTabId = com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_SHORTS;
+    private int mLastLibraryTabId = com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_SUBSCRIPTIONS;
+    private boolean mCompactPlayerHud = true;
 
     private CardStyleData(Context context) {
         mPrefs = context != null ? AppPrefs.instance(context) : null;
@@ -123,6 +127,42 @@ public final class CardStyleData extends DataChangeBase {
         persistData();
     }
 
+    public boolean isCompactNavigationEnabled() {
+        return mCompactNavigation;
+    }
+
+    public void setCompactNavigationEnabled(boolean enabled) {
+        mCompactNavigation = enabled;
+        persistData();
+    }
+
+    public int getLastDiscoverTabId() {
+        return mLastDiscoverTabId;
+    }
+
+    public void setLastDiscoverTabId(int sectionId) {
+        mLastDiscoverTabId = sectionId;
+        persistData();
+    }
+
+    public int getLastLibraryTabId() {
+        return mLastLibraryTabId;
+    }
+
+    public void setLastLibraryTabId(int sectionId) {
+        mLastLibraryTabId = sectionId;
+        persistData();
+    }
+
+    public boolean isCompactPlayerHudEnabled() {
+        return mCompactPlayerHud;
+    }
+
+    public void setCompactPlayerHudEnabled(boolean enabled) {
+        mCompactPlayerHud = enabled;
+        persistData();
+    }
+
     public ThemeTokens getTokens() {
         return ThemeTokens.of(mAccentIndex, mOledBlackCanvas);
     }
@@ -139,6 +179,10 @@ public final class CardStyleData extends DataChangeBase {
         mFixedHorizonFocus = Helpers.parseBoolean(split, 3, true);
         mFocusDwellPrewarm = Helpers.parseBoolean(split, 4, true);
         mFocusStyle = Helpers.parseInt(split, 5, FOCUS_STYLE_WHITE_RING);
+        mCompactNavigation = Helpers.parseBoolean(split, 6, true);
+        mLastDiscoverTabId = Helpers.parseInt(split, 7, com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_SHORTS);
+        mLastLibraryTabId = Helpers.parseInt(split, 8, com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_SUBSCRIPTIONS);
+        mCompactPlayerHud = Helpers.parseBoolean(split, 9, true);
         sLiveFocusStyle = mFocusStyle;
     }
 
@@ -150,7 +194,11 @@ public final class CardStyleData extends DataChangeBase {
                     mOledBlackCanvas,
                     mFixedHorizonFocus,
                     mFocusDwellPrewarm,
-                    mFocusStyle
+                    mFocusStyle,
+                    mCompactNavigation,
+                    mLastDiscoverTabId,
+                    mLastLibraryTabId,
+                    mCompactPlayerHud
             ));
         }
         onDataChange();

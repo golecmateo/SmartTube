@@ -109,6 +109,15 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
                 curFocusStyle == CardStyleData.FOCUS_STYLE_WHOLE_CARD));
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.card_focus_style_title), focusStyles);
 
+        // 1c. Grouped Navigation Sidebar (Start / Discover / My Library)
+        settingsPresenter.appendSingleSwitch(UiOptionItem.from(
+                getContext().getString(R.string.compact_navigation_title),
+                o -> {
+                    styleData.setCompactNavigationEnabled(o.isSelected());
+                    BrowsePresenter.instance(getContext()).updateSections();
+                },
+                styleData.isCompactNavigationEnabled()));
+
         // 2. 12-Hue OKLCH Accent Color Palette
         List<OptionItem> accents = new ArrayList<>(ThemeTokens.ACCENT_NAMES.length);
         int curAccent = styleData.getAccentIndex();

@@ -55,6 +55,7 @@ import static androidx.leanback.widget.TitleViewAdapter.SEARCH_VIEW_VISIBLE;
  */
 public class NavigateTitleView extends TitleView implements OnDataChange, AccountChangeListener {
     private LongClickSearchOrbView mAccountView;
+    private LongClickSearchOrbView mSettingsView;
     private SearchOrbView mLanguageView;
     private SearchOrbView mExitPip;
     private TextView mPipTitle;
@@ -158,6 +159,10 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
             mAccountView.setVisibility(mSearchVisibility);
         }
 
+        if (mSettingsView != null) {
+            mSettingsView.setVisibility(mSearchVisibility);
+        }
+
         if (mIsLanguageViewEnabled) {
             mLanguageView.setVisibility(mSearchVisibility);
         }
@@ -204,6 +209,19 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         });
         TooltipCompatHandler.setTooltipText(mAccountView, getContext().getString(R.string.settings_accounts));
 
+        mSettingsView = findViewById(R.id.settings_orb);
+        if (mSettingsView != null) {
+            mSettingsView.setOnOrbClickedListener(v ->
+                    com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter.instance(getContext())
+                            .selectSection(com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_SETTINGS));
+            mSettingsView.setOnOrbLongClickedListener(v -> {
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.SettingsSearchPresenter
+                        .instance(getContext()).show();
+                return true;
+            });
+            TooltipCompatHandler.setTooltipText(mSettingsView, getContext().getString(R.string.header_settings));
+        }
+
         mLanguageView = findViewById(R.id.language_orb);
         mLanguageView.setOnOrbClickedListener(v -> LanguageSettingsPresenter.instance(getContext()).show());
         TooltipCompatHandler.setTooltipText(mLanguageView, getContext().getString(R.string.settings_language_country));
@@ -249,7 +267,7 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
     private void applyThemeToTopOrbs() {
         ThemeTokens tokens = CardStyleData.instance(getContext()).getTokens();
         Colors calmColors = new Colors(tokens.surface2, tokens.accent, tokens.inkPrimary);
-        SearchOrbView[] orbs = new SearchOrbView[] { mSearchOrbView, mAccountView, mLanguageView, mExitPip };
+        SearchOrbView[] orbs = new SearchOrbView[] { mSearchOrbView, mAccountView, mSettingsView, mLanguageView, mExitPip };
         for (SearchOrbView orb : orbs) {
             if (orb != null) {
                 orb.setOrbColors(calmColors);

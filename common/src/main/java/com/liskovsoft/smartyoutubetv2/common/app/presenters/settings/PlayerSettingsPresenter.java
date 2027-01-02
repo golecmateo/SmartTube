@@ -63,6 +63,18 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendSingleButton(UiOptionItem.from(
                 getContext().getString(R.string.quick_toggles_title),
                 o -> QuickTogglesPresenter.instance(getContext()).show()));
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.auto_frame_rate),
+                o -> AutoFrameRateSettingsPresenter.instance(getContext()).show()));
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.subtitle_category_title),
+                o -> SubtitleSettingsPresenter.instance(getContext()).show()));
+        com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData styleData =
+                com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(getContext());
+        settingsPresenter.appendSingleSwitch(UiOptionItem.from(
+                getContext().getString(R.string.player_compact_hud_title),
+                o -> styleData.setCompactPlayerHudEnabled(o.isSelected()),
+                styleData.isCompactPlayerHudEnabled()));
 
         appendPlaybackModeCategory(settingsPresenter);
         appendVideoPresetsCategory(settingsPresenter);

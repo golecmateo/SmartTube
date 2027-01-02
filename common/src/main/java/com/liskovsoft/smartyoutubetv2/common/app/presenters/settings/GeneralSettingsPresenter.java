@@ -75,6 +75,15 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
     public void show() {
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
 
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.settings_language_country),
+                o -> LanguageSettingsPresenter.instance(getContext()).show()));
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.menu_manage_blocked_channels),
+                o -> {
+                    settingsPresenter.closeDialog();
+                    BrowsePresenter.instance(getContext()).selectSection(MediaGroup.TYPE_BLOCKED_CHANNELS);
+                }));
         appendBootToSection(settingsPresenter);
         appendEnabledSections(settingsPresenter);
         appendContextMenuItemsCategory(settingsPresenter);

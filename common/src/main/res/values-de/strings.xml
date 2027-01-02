@@ -824,6 +824,17 @@
     <string name="player_jump_most_replayed">Zum meistgespielten Höhepunkt springen</string>
     <string name="player_block_ai_video_variants">KI-Super-Resolution &amp; KI-synchronisiertes Video blockieren</string>
     <string name="sleep_timer_fading">Sleep-Timer: Blendet aus (%ss)…</string>
+    <string name="header_discover">Entdecken</string>
+    <string name="header_library">Mein Bereich</string>
+    <string name="compact_navigation_title">Gruppierte Seitenleiste (Start / Entdecken / Mein Bereich)</string>
+    <string name="menu_group_playlists">Wiedergabelisten</string>
+    <string name="menu_group_channel">Kanaloptionen</string>
+    <string name="menu_group_queue">Warteschlange &amp; Wiedergabe</string>
+    <string name="menu_group_more">Mehr Optionen</string>
+    <string name="menu_manage_blocked_channels">Blockierte Kanäle verwalten</string>
+    <string name="settings_sponsorblock_dearrow">SponsorBlock &amp; DeArrow</string>
+    <string name="settings_search_bar_hint">Einstellungen durchsuchen (z. B. Sponsor, Design, Tempo)…</string>
+    <string name="player_compact_hud_title">Kompakte Player-Leiste (Zusatztools unter Mehr)</string>
     <plurals name="hours">
         <item quantity="one">%s Stunde</item>
         <item quantity="other">%s Stunden</item>

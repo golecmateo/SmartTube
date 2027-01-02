@@ -119,6 +119,7 @@ public class AppPreferenceManager {
 
         if (category.options.size() == 1) {
             OptionItem item = category.options.get(0);
+            int iconResId = item.getIconResId();
             Preference preference = new Preference(mContext) {
                 @Override
                 public void onBindViewHolder(PreferenceViewHolder holder) {
@@ -128,10 +129,31 @@ public class AppPreferenceManager {
                         item.onLongPress();
                         return true;
                     });
+                    if (iconResId != 0) {
+                        View iconView = holder.findViewById(android.R.id.icon);
+                        if (iconView instanceof android.widget.ImageView) {
+                            android.widget.ImageView iv = (android.widget.ImageView) iconView;
+                            float d = mContext.getResources().getDisplayMetrics().density;
+                            int sz = Math.round(20f * d);
+                            android.view.ViewGroup.LayoutParams lp = iv.getLayoutParams();
+                            if (lp != null) {
+                                lp.width = sz;
+                                lp.height = sz;
+                                iv.setLayoutParams(lp);
+                            }
+                            iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+                            com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens tokens =
+                                    com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(mContext).getTokens();
+                            iv.setColorFilter(itemView.hasFocus() ? tokens.inkPrimary : tokens.inkResting);
+                        }
+                    }
                 }
             };
             preference.setPersistent(false);
             preference.setTitle(item.getTitle());
+            if (iconResId != 0) {
+                preference.setIcon(iconResId);
+            }
             preference.setOnPreferenceClickListener(pref -> {
                 item.onSelect(true);
                 return true;

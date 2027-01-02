@@ -182,70 +182,65 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     private void prepareAndShowDialogSigned() {
-        if (getContext() == null) {
-            return;
-        }
-
-        appendReturnToBackgroundVideoButton();
-
-        for (Long menuItem : MainUIData.instance(getContext()).getMenuItemsOrdered()) {
-            MenuAction menuAction = mMenuMapping.get(menuItem);
-            if (menuAction != null) {
-                menuAction.run();
-            }
-        }
-
-        appendChannelRulesButton();
-
-        if (!mDialogPresenter.isEmpty()) {
-            String title = mVideo != null ? mVideo.getTitle() : null;
-            // No need to add author because: 1) This could be a channel card. 2) This info isn't so important.
-            mDialogPresenter.showDialog(title);
-        }
+        prepareAndShowGroupedDialog(true);
     }
 
     private void prepareAndShowDialogUnsigned() {
+        prepareAndShowGroupedDialog(false);
+    }
+
+    private void prepareAndShowGroupedDialog(boolean signed) {
         if (getContext() == null) {
             return;
         }
 
+        // Clear any stale entries before collecting grouped categories.
+        mDialogPresenter.drainCategories();
+
+        java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory> topCats = new java.util.ArrayList<>();
+        java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory> playlistCats = new java.util.ArrayList<>();
+        java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory> channelCats = new java.util.ArrayList<>();
+        java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory> moreCats = new java.util.ArrayList<>();
+
         appendReturnToBackgroundVideoButton();
+        collectWithIcon(topCats, R.drawable.icon_my_videos);
 
         for (Long menuItem : MainUIData.instance(getContext()).getMenuItemsOrdered()) {
             MenuAction menuAction = mMenuMapping.get(menuItem);
-            if (menuAction != null && !menuAction.isAuth()) {
-                menuAction.run();
+            if (menuAction == null || (!signed && menuAction.isAuth())) {
+                continue;
+            }
+            menuAction.run();
+            int iconRes = iconForMenuItem(menuItem);
+            if (isTopQuickMenuItem(menuItem)) {
+                collectWithIcon(topCats, iconRes);
+            } else if (isPlaylistMenuItem(menuItem)) {
+                collectWithIcon(playlistCats, iconRes);
+            } else if (isChannelMenuItem(menuItem)) {
+                collectWithIcon(channelCats, iconRes);
+            } else {
+                collectWithIcon(moreCats, iconRes);
             }
         }
 
-        appendChannelRulesButton();
-
-        if (!mDialogPresenter.isEmpty()) {
-            String title = mVideo != null ? mVideo.getTitle() : null;
-            mDialogPresenter.showDialog(title);
-        }
-    }
-
-    private void appendChannelRulesButton() {
-        if (mVideo == null || (!mVideo.hasVideo() && !mVideo.hasChannel())) {
-            return;
-        }
-        if (mVideo.hasVideo()) {
-            mDialogPresenter.appendSingleButton(
-                    UiOptionItem.from(getContext().getString(R.string.player_play_audio_only), optionItem -> {
+        // Audio-only 1-click quick action on top level.
+        if (mVideo != null && mVideo.hasVideo()) {
+            OptionItem audioOnly = ((UiOptionItem) UiOptionItem.from(
+                    getContext().getString(R.string.player_play_audio_only), optionItem -> {
                         com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData.instance(getContext())
                                 .setAudioOnlyModeEnabled(true);
                         mDialogPresenter.closeDialog();
                         com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter.instance(getContext())
                                 .openVideo(mVideo);
-                    })
-            );
-            // 1-click "Block word from title" picker (Feed Hygiene 2.0)
+                    })).setIconResId(R.drawable.icon_audio_only);
+            topCats.add(com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory.singleButton(audioOnly));
+
+            // Block word from title goes neatly inside More options.
             java.util.List<String> words = com.liskovsoft.smartyoutubetv2.common.prefs.FeedHygieneData
                     .instance(getContext()).extractBlockableWords(mVideo.getTitle());
             if (!words.isEmpty()) {
-                mDialogPresenter.appendSingleButton(
-                        UiOptionItem.from(getContext().getString(R.string.feed_hygiene_block_word_title), optionItem -> {
+                OptionItem blockWord = ((UiOptionItem) UiOptionItem.from(
+                        getContext().getString(R.string.feed_hygiene_block_word_title), optionItem -> {
                             AppDialogPresenter picker = AppDialogPresenter.instance(getContext());
                             java.util.List<OptionItem> wordOpts = new java.util.ArrayList<>(words.size());
                             for (final String w : words) {
@@ -259,25 +254,157 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
                             }
                             picker.appendStringsCategory(getContext().getString(R.string.feed_hygiene_block_word_title), wordOpts);
                             picker.showDialog(getContext().getString(R.string.feed_hygiene_block_word_title));
-                        })
-                );
+                        })).setIconResId(R.drawable.icon_blocked_channels);
+                moreCats.add(com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory.singleButton(blockWord));
             }
         }
-        mDialogPresenter.appendSingleButton(
-                UiOptionItem.from(getContext().getString(R.string.channel_rules), optionItem -> {
-                    if (mVideo.channelId != null && !mVideo.channelId.isEmpty()) {
-                        showChannelRulesDialog(mVideo.channelId, mVideo.getAuthor());
-                    } else {
-                        MessageHelpers.showMessage(getContext(), R.string.wait_data_loading);
-                        mServiceManager.loadMetadata(mVideo, metadata -> {
-                            if (metadata != null && metadata.getChannelId() != null) {
-                                mVideo.channelId = metadata.getChannelId();
-                                showChannelRulesDialog(metadata.getChannelId(), metadata.getAuthor());
-                            }
-                        });
+
+        // Channel rules & Manage blocked channels live cleanly inside Channel options.
+        if (mVideo != null && (mVideo.hasVideo() || mVideo.hasChannel())) {
+            OptionItem channelRules = ((UiOptionItem) UiOptionItem.from(
+                    getContext().getString(R.string.channel_rules), optionItem -> {
+                        if (mVideo.channelId != null && !mVideo.channelId.isEmpty()) {
+                            showChannelRulesDialog(mVideo.channelId, mVideo.getAuthor());
+                        } else {
+                            MessageHelpers.showMessage(getContext(), R.string.wait_data_loading);
+                            mServiceManager.loadMetadata(mVideo, metadata -> {
+                                if (metadata != null && metadata.getChannelId() != null) {
+                                    mVideo.channelId = metadata.getChannelId();
+                                    showChannelRulesDialog(metadata.getChannelId(), metadata.getAuthor());
+                                }
+                            });
+                        }
+                    })).setIconResId(R.drawable.icon_settings);
+            channelCats.add(com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory.singleButton(channelRules));
+
+            OptionItem manageBlocked = ((UiOptionItem) UiOptionItem.from(
+                    getContext().getString(R.string.menu_manage_blocked_channels), optionItem -> {
+                        mDialogPresenter.closeDialog();
+                        BrowsePresenter.instance(getContext()).selectSection(MediaGroup.TYPE_BLOCKED_CHANNELS);
+                    })).setIconResId(R.drawable.icon_blocked_channels);
+            channelCats.add(com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory.singleButton(manageBlocked));
+        }
+
+        // Assemble concise, icon-led top-level sheet (~6-7 scannable rows instead of 20 flat text lines).
+        mDialogPresenter.appendCategories(topCats);
+
+        if (!playlistCats.isEmpty()) {
+            String title = getContext().getString(R.string.menu_group_playlists);
+            OptionItem item = ((UiOptionItem) UiOptionItem.from(title + "  \u203A", opt -> {
+                mDialogPresenter.appendCategories(playlistCats);
+                mDialogPresenter.showDialog(title);
+            })).setIconResId(R.drawable.icon_playlist);
+            mDialogPresenter.appendSingleButton(item);
+        }
+
+        if (!channelCats.isEmpty()) {
+            String title = getContext().getString(R.string.menu_group_channel);
+            OptionItem item = ((UiOptionItem) UiOptionItem.from(title + "  \u203A", opt -> {
+                mDialogPresenter.appendCategories(channelCats);
+                mDialogPresenter.showDialog(title);
+            })).setIconResId(R.drawable.icon_channels);
+            mDialogPresenter.appendSingleButton(item);
+        }
+
+        if (!moreCats.isEmpty()) {
+            String title = getContext().getString(R.string.menu_group_more);
+            OptionItem item = ((UiOptionItem) UiOptionItem.from(title + "  \u203A", opt -> {
+                mDialogPresenter.appendCategories(moreCats);
+                mDialogPresenter.showDialog(title);
+            })).setIconResId(R.drawable.icon_more_horiz);
+            mDialogPresenter.appendSingleButton(item);
+        }
+
+        if (!mDialogPresenter.isEmpty()) {
+            String title = mVideo != null ? mVideo.getTitle() : null;
+            mDialogPresenter.showDialog(title);
+        }
+    }
+
+    private void collectWithIcon(
+            java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory> target,
+            int iconResId) {
+        java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory> drained =
+                mDialogPresenter.drainCategories();
+        for (com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory cat : drained) {
+            if (iconResId != 0 && cat.options != null) {
+                for (OptionItem opt : cat.options) {
+                    if (opt instanceof UiOptionItem && opt.getIconResId() == 0) {
+                        ((UiOptionItem) opt).setIconResId(iconResId);
                     }
-                })
-        );
+                }
+            }
+            target.add(cat);
+        }
+    }
+
+    private static boolean isTopQuickMenuItem(long id) {
+        return id == MainUIData.MENU_ITEM_PLAY_NEXT
+                || id == MainUIData.MENU_ITEM_NOT_INTERESTED
+                || id == MainUIData.MENU_ITEM_PIN_TO_SIDEBAR
+                || id == MainUIData.MENU_ITEM_REMOVE_FROM_HISTORY
+                || id == MainUIData.MENU_ITEM_REMOVE_FROM_SUBSCRIPTIONS;
+    }
+
+    private static boolean isPlaylistMenuItem(long id) {
+        return id == MainUIData.MENU_ITEM_ADD_TO_WATCH_LATER
+                || id == MainUIData.MENU_ITEM_RECENT_PLAYLIST
+                || id == MainUIData.MENU_ITEM_ADD_TO_PLAYLIST
+                || id == MainUIData.MENU_ITEM_ADD_TO_NEW_PLAYLIST
+                || id == MainUIData.MENU_ITEM_CREATE_PLAYLIST
+                || id == MainUIData.MENU_ITEM_RENAME_PLAYLIST
+                || id == MainUIData.MENU_ITEM_OPEN_PLAYLIST
+                || id == MainUIData.MENU_ITEM_PLAYLIST_ORDER
+                || id == MainUIData.MENU_ITEM_SAVE_REMOVE_PLAYLIST;
+    }
+
+    private static boolean isChannelMenuItem(long id) {
+        return id == MainUIData.MENU_ITEM_OPEN_CHANNEL
+                || id == MainUIData.MENU_ITEM_SUBSCRIBE
+                || id == MainUIData.MENU_ITEM_NOT_RECOMMEND_CHANNEL
+                || id == MainUIData.MENU_ITEM_BLOCK_CHANNEL
+                || id == MainUIData.MENU_ITEM_EXCLUDE_FROM_CONTENT_BLOCK;
+    }
+
+    private static int iconForMenuItem(long id) {
+        if (id == MainUIData.MENU_ITEM_PLAY_NEXT || id == MainUIData.MENU_ITEM_ADD_TO_QUEUE || id == MainUIData.MENU_ITEM_SHOW_QUEUE) {
+            return R.drawable.icon_queue;
+        }
+        if (isPlaylistMenuItem(id)) {
+            return R.drawable.icon_playlist;
+        }
+        if (id == MainUIData.MENU_ITEM_OPEN_CHANNEL) {
+            return R.drawable.icon_channels;
+        }
+        if (id == MainUIData.MENU_ITEM_SUBSCRIBE) {
+            return R.drawable.icon_subscriptions;
+        }
+        if (id == MainUIData.MENU_ITEM_NOT_INTERESTED || id == MainUIData.MENU_ITEM_NOT_RECOMMEND_CHANNEL) {
+            return R.drawable.icon_not_interested;
+        }
+        if (id == MainUIData.MENU_ITEM_BLOCK_CHANNEL || id == MainUIData.MENU_ITEM_EXCLUDE_FROM_CONTENT_BLOCK) {
+            return R.drawable.icon_blocked_channels;
+        }
+        if (id == MainUIData.MENU_ITEM_PIN_TO_SIDEBAR) {
+            return R.drawable.icon_pin;
+        }
+        if (id == MainUIData.MENU_ITEM_SHARE_LINK || id == MainUIData.MENU_ITEM_SHARE_QR_LINK || id == MainUIData.MENU_ITEM_SHARE_EMBED_LINK) {
+            return R.drawable.icon_share_menu;
+        }
+        if (id == MainUIData.MENU_ITEM_REMOVE_FROM_HISTORY || id == MainUIData.MENU_ITEM_TOGGLE_HISTORY
+                || id == MainUIData.MENU_ITEM_CLEAR_HISTORY || id == MainUIData.MENU_ITEM_MARK_AS_WATCHED) {
+            return R.drawable.icon_history;
+        }
+        if (id == MainUIData.MENU_ITEM_PLAY_VIDEO || id == MainUIData.MENU_ITEM_PLAY_FROM_START || id == MainUIData.MENU_ITEM_PLAY_VIDEO_INCOGNITO) {
+            return R.drawable.icon_my_videos;
+        }
+        if (id == MainUIData.MENU_ITEM_STREAM_REMINDER || id == MainUIData.MENU_ITEM_OPEN_COMMENTS) {
+            return R.drawable.icon_notification;
+        }
+        if (id == MainUIData.MENU_ITEM_OPEN_DESCRIPTION) {
+            return R.drawable.settings_about;
+        }
+        return R.drawable.icon_more_horiz;
     }
 
     private void showChannelRulesDialog(String channelId, String channelTitle) {

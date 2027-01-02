@@ -74,12 +74,13 @@ public class ControlButtonPresenterSelector extends PresenterSelector {
         ImageView mIcon;
         TextView mLabel;
         View mFocusableView;
+        boolean mIsPillMode;
 
-        public ActionViewHolder(View view) {
+        public ActionViewHolder(View view, ImageView icon, TextView label, View focusable) {
             super(view);
-            mIcon = (ImageView) view.findViewById(R.id.icon);
-            mLabel = (TextView) view.findViewById(R.id.label);
-            mFocusableView = view.findViewById(R.id.button);
+            mIcon = icon;
+            mLabel = label;
+            mFocusableView = focusable;
         }
     }
 
@@ -93,14 +94,40 @@ public class ControlButtonPresenterSelector extends PresenterSelector {
 
         @Override
         public ViewHolder onCreateViewHolder(ViewGroup parent) {
-            View v = LayoutInflater.from(parent.getContext())
-                    .inflate(mLayoutResourceId, parent, false);
-            ActionViewHolder vh = new ActionViewHolder(v);
-            if (vh.mFocusableView != null) {
-                vh.mFocusableView.setBackground(
-                        com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.createPlayerButtonHaloDrawable(parent.getContext()));
-            }
-            return vh;
+            android.content.Context ctx = parent.getContext();
+            float d = ctx.getResources().getDisplayMetrics().density;
+            int btnHeight = Math.round(42f * d);
+            int iconSize = Math.round(24f * d);
+
+            android.widget.LinearLayout pill = new android.widget.LinearLayout(ctx);
+            pill.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            pill.setGravity(android.view.Gravity.CENTER);
+            pill.setFocusable(true);
+            pill.setFocusableInTouchMode(false);
+            pill.setClickable(true);
+            pill.setMinimumWidth(btnHeight);
+            pill.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, btnHeight));
+            pill.setBackground(com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.createPlayerButtonHaloDrawable(ctx));
+
+            ImageView icon = new ImageView(ctx);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            android.widget.LinearLayout.LayoutParams iconLp =
+                    new android.widget.LinearLayout.LayoutParams(iconSize, iconSize);
+            pill.addView(icon, iconLp);
+
+            TextView label = new TextView(ctx);
+            label.setTextColor(0xFFF2F4F8);
+            label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            label.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+            label.setShadowLayer(2f, 0f, 1f, 0xAA000000);
+            label.setSingleLine(true);
+            label.setVisibility(View.GONE);
+            android.widget.LinearLayout.LayoutParams labelLp = new android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            labelLp.setMarginStart(Math.round(6f * d));
+            pill.addView(label, labelLp);
+
+            return new ActionViewHolder(pill, icon, label, pill);
         }
 
         // Used inside: com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.tweaks.ControlBarPresenter.ViewHolder.bindControlToAction()
@@ -109,22 +136,48 @@ public class ControlButtonPresenterSelector extends PresenterSelector {
         public void onBindViewHolder(ViewHolder viewHolder, Object item) {
             Action action = (Action) item;
             ActionViewHolder vh = (ActionViewHolder) viewHolder;
+            android.content.Context ctx = vh.view.getContext();
+            float d = ctx.getResources().getDisplayMetrics().density;
 
             vh.mIcon.setImageDrawable(action.getIcon());
-            if (action instanceof PaddingAction) {
-                int padding = ((PaddingAction) action).getPadding();
-                if (padding > 0) {
-                    vh.mIcon.setPadding(padding, padding, padding, padding);
-                }
-            }
-            if (vh.mLabel != null) {
-                if (action.getIcon() == null) {
-                    vh.mLabel.setText(action.getLabel1());
+            int pad = (action instanceof PaddingAction) ? ((PaddingAction) action).getPadding() : 0;
+            vh.mIcon.setPadding(pad, pad, pad, pad);
+
+            CharSequence badge = action.getLabel2();
+            boolean hasInlineBadge = !TextUtils.isEmpty(badge)
+                    && !TextUtils.equals(badge, action.getLabel1())
+                    && badge.length() <= 16;
+
+            if (action.getIcon() == null) {
+                vh.mIcon.setVisibility(View.GONE);
+                vh.mLabel.setVisibility(View.VISIBLE);
+                vh.mLabel.setText(action.getLabel1());
+            } else {
+                vh.mIcon.setVisibility(View.VISIBLE);
+                if (hasInlineBadge) {
+                    vh.mLabel.setVisibility(View.VISIBLE);
+                    vh.mLabel.setText(badge);
                 } else {
+                    vh.mLabel.setVisibility(View.GONE);
                     vh.mLabel.setText(null);
                 }
             }
-            CharSequence contentDescription = TextUtils.isEmpty(action.getLabel2())
+
+            if (hasInlineBadge != vh.mIsPillMode) {
+                vh.mIsPillMode = hasInlineBadge;
+                if (hasInlineBadge) {
+                    int hPad = Math.round(12f * d);
+                    vh.mFocusableView.setPadding(hPad, 0, hPad, 0);
+                    vh.mFocusableView.setBackground(
+                            com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.createPlayerPillDrawable(ctx));
+                } else {
+                    vh.mFocusableView.setPadding(0, 0, 0, 0);
+                    vh.mFocusableView.setBackground(
+                            com.liskovsoft.smartyoutubetv2.tv.util.UiStyleHelper.createPlayerButtonHaloDrawable(ctx));
+                }
+            }
+
+            CharSequence contentDescription = !TextUtils.isEmpty(action.getLabel1())
                     ? action.getLabel1() : action.getLabel2();
             if (!TextUtils.equals(vh.mFocusableView.getContentDescription(), contentDescription)) {
                 vh.mFocusableView.setContentDescription(contentDescription);

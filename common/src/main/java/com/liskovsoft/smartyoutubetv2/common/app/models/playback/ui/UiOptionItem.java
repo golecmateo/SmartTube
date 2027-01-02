@@ -17,6 +17,7 @@ public class UiOptionItem implements OptionItem {
     private OptionItem[] mRadioItems;
     private ChatReceiver mChatReceiver;
     private CommentsReceiver mCommentsReceiver;
+    private int mIconResId;
 
     public static List<OptionItem> from(List<FormatItem> formats, OptionCallback callback) {
         return from(formats, callback, null);
@@ -192,5 +193,15 @@ public class UiOptionItem implements OptionItem {
     @Override
     public CommentsReceiver getCommentsReceiver() {
         return mCommentsReceiver;
+    }
+
+    @Override
+    public int getIconResId() {
+        return mIconResId;
+    }
+
+    public UiOptionItem setIconResId(int iconResId) {
+        mIconResId = iconResId;
+        return this;
     }
 }

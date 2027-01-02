@@ -76,6 +76,10 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
             case BrowseSection.TYPE_MULTI_GRID:
                 fragment = new MultiVideoGridFragment();
                 break;
+            case BrowseSection.TYPE_TABBED_HUB:
+                fragment = com.liskovsoft.smartyoutubetv2.tv.ui.browse.hub.TabbedHubFragment.newInstance(
+                        (int) header.getId());
+                break;
             case BrowseSection.TYPE_ERROR:
                 fragment = new ErrorDialogFragment((ErrorFragmentData) ((SectionHeaderItem) header).getSection().getData());
                 break;

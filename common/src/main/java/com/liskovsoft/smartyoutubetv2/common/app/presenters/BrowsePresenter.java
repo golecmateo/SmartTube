@@ -311,7 +311,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         mSectionsMapping.put(MediaGroup.TYPE_KIDS_HOME, new BrowseSection(MediaGroup.TYPE_KIDS_HOME, getContext().getString(R.string.header_kids_home), BrowseSection.TYPE_ROW, R.drawable.icon_kids_home));
         mSectionsMapping.put(MediaGroup.TYPE_SPORTS, new BrowseSection(MediaGroup.TYPE_SPORTS, getContext().getString(R.string.header_sports), BrowseSection.TYPE_ROW, R.drawable.icon_sports));
         mSectionsMapping.put(MediaGroup.TYPE_LIVE, new BrowseSection(MediaGroup.TYPE_LIVE, getContext().getString(R.string.badge_live), BrowseSection.TYPE_ROW, R.drawable.icon_live));
-        mSectionsMapping.put(MediaGroup.TYPE_MY_VIDEOS, new BrowseSection(MediaGroup.TYPE_MY_VIDEOS, getContext().getString(R.string.my_videos), BrowseSection.TYPE_GRID, R.drawable.icon_playlist));
+        mSectionsMapping.put(MediaGroup.TYPE_MY_VIDEOS, new BrowseSection(MediaGroup.TYPE_MY_VIDEOS, getContext().getString(R.string.my_videos), BrowseSection.TYPE_GRID, R.drawable.icon_my_videos));
         mSectionsMapping.put(MediaGroup.TYPE_GAMING, new BrowseSection(MediaGroup.TYPE_GAMING, getContext().getString(R.string.header_gaming), BrowseSection.TYPE_ROW, R.drawable.icon_gaming));
         if (!Helpers.equalsAny(country, "RU", "BY")) {
             mSectionsMapping.put(MediaGroup.TYPE_NEWS, new BrowseSection(MediaGroup.TYPE_NEWS, getContext().getString(R.string.header_news), BrowseSection.TYPE_ROW, R.drawable.icon_news));
@@ -325,6 +325,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         mSectionsMapping.put(MediaGroup.TYPE_USER_PLAYLISTS, new BrowseSection(MediaGroup.TYPE_USER_PLAYLISTS, getContext().getString(R.string.header_playlists), BrowseSection.TYPE_ROW, R.drawable.icon_playlist, false));
         mSectionsMapping.put(MediaGroup.TYPE_NOTIFICATIONS, new BrowseSection(MediaGroup.TYPE_NOTIFICATIONS, getContext().getString(R.string.header_notifications), BrowseSection.TYPE_GRID, R.drawable.icon_notification, false));
         mSectionsMapping.put(MediaGroup.TYPE_PLAYBACK_QUEUE, new BrowseSection(MediaGroup.TYPE_PLAYBACK_QUEUE, getContext().getString(R.string.playback_queue_category_title), BrowseSection.TYPE_GRID, R.drawable.icon_queue, false));
+
+        mSectionsMapping.put(BrowseSection.ID_DISCOVER, new BrowseSection(BrowseSection.ID_DISCOVER, getContext().getString(R.string.header_discover), BrowseSection.TYPE_TABBED_HUB, R.drawable.icon_discover, false));
+        mSectionsMapping.put(BrowseSection.ID_LIBRARY, new BrowseSection(BrowseSection.ID_LIBRARY, getContext().getString(R.string.header_library), BrowseSection.TYPE_TABBED_HUB, R.drawable.icon_subscriptions, false));
 
         if (getSidebarService().isSettingsSectionEnabled()) {
             mSectionsMapping.put(MediaGroup.TYPE_SETTINGS, new BrowseSection(MediaGroup.TYPE_SETTINGS, getContext().getString(R.string.header_settings), BrowseSection.TYPE_SETTINGS_GRID, R.drawable.icon_settings));
@@ -350,10 +353,114 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         mGridMapping.put(MediaGroup.TYPE_MY_VIDEOS, getContentService().getMyVideosObserve());
     }
 
+    private static final int[] DISCOVER_TAB_ORDER = {
+            MediaGroup.TYPE_SHORTS,
+            MediaGroup.TYPE_LIVE,
+            MediaGroup.TYPE_MUSIC,
+            MediaGroup.TYPE_GAMING,
+            MediaGroup.TYPE_NEWS,
+            MediaGroup.TYPE_SPORTS,
+            MediaGroup.TYPE_KIDS_HOME,
+            MediaGroup.TYPE_TRENDING
+    };
+
+    private static final int[] LIBRARY_TAB_ORDER = {
+            MediaGroup.TYPE_SUBSCRIPTIONS,
+            MediaGroup.TYPE_CHANNEL_UPLOADS,
+            MediaGroup.TYPE_HISTORY,
+            MediaGroup.TYPE_USER_PLAYLISTS,
+            MediaGroup.TYPE_MY_VIDEOS,
+            MediaGroup.TYPE_PLAYBACK_QUEUE,
+            MediaGroup.TYPE_BLOCKED_CHANNELS,
+            MediaGroup.TYPE_NOTIFICATIONS
+    };
+
+    public List<BrowseSection> getHubSubSections(int hubId) {
+        int[] order = hubId == BrowseSection.ID_DISCOVER ? DISCOVER_TAB_ORDER : LIBRARY_TAB_ORDER;
+        List<BrowseSection> tabs = new ArrayList<>(order.length);
+        for (int id : order) {
+            BrowseSection s = mSectionsMapping.get(id);
+            if (s != null) {
+                tabs.add(s);
+            }
+        }
+        return tabs;
+    }
+
+    public int getActiveHubSubSectionId(int hubId) {
+        List<BrowseSection> tabs = getHubSubSections(hubId);
+        if (tabs.isEmpty()) {
+            return MediaGroup.TYPE_HOME;
+        }
+        CardStyleData styleData = CardStyleData.instance(getContext());
+        int saved = hubId == BrowseSection.ID_DISCOVER
+                ? styleData.getLastDiscoverTabId()
+                : styleData.getLastLibraryTabId();
+        for (BrowseSection tab : tabs) {
+            if (tab.getId() == saved) {
+                return saved;
+            }
+        }
+        return tabs.get(0).getId();
+    }
+
+    public void onHubSubSectionSelected(int hubId, int subSectionId) {
+        CardStyleData styleData = CardStyleData.instance(getContext());
+        if (hubId == BrowseSection.ID_DISCOVER) {
+            styleData.setLastDiscoverTabId(subSectionId);
+        } else if (hubId == BrowseSection.ID_LIBRARY) {
+            styleData.setLastLibraryTabId(subSectionId);
+        }
+        saveSelectedItems();
+        mCurrentSection = mSectionsMapping.get(subSectionId);
+        mCurrentVideo = null;
+        updateCurrentSection();
+        restoreSelectedItems();
+    }
+
+    public int findHubForSubSection(int subSectionId) {
+        for (int id : DISCOVER_TAB_ORDER) {
+            if (id == subSectionId) {
+                return BrowseSection.ID_DISCOVER;
+            }
+        }
+        for (int id : LIBRARY_TAB_ORDER) {
+            if (id == subSectionId) {
+                return BrowseSection.ID_LIBRARY;
+            }
+        }
+        return -1;
+    }
+
     private void initPinnedSections() {
         mSections.clear();
 
         Collection<Video> pinnedItems = getSidebarService().getPinnedItems();
+
+        if (getContext() != null && CardStyleData.instance(getContext()).isCompactNavigationEnabled()) {
+            BrowseSection home = mSectionsMapping.get(MediaGroup.TYPE_HOME);
+            BrowseSection discover = mSectionsMapping.get(BrowseSection.ID_DISCOVER);
+            BrowseSection library = mSectionsMapping.get(BrowseSection.ID_LIBRARY);
+            if (home != null) {
+                mSections.add(home);
+            }
+            if (discover != null) {
+                mSections.add(discover);
+            }
+            if (library != null) {
+                mSections.add(library);
+            }
+            for (Video item : pinnedItems) {
+                if (item != null && item.sectionId == -1) {
+                    mSections.add(createPinnedSection(item));
+                }
+            }
+            BrowseSection settings = mSectionsMapping.get(MediaGroup.TYPE_SETTINGS);
+            if (settings != null) {
+                mSections.add(settings);
+            }
+            return;
+        }
 
         for (Video item : pinnedItems) {
             if (item != null) {
@@ -638,7 +745,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     @Override
     public void onSectionFocused(int sectionId) {
         saveSelectedItems(); // save previous state
-        mCurrentSection = findSectionById(sectionId);
+        if (sectionId == BrowseSection.ID_DISCOVER || sectionId == BrowseSection.ID_LIBRARY) {
+            mCurrentSection = mSectionsMapping.get(getActiveHubSubSectionId(sectionId));
+        } else {
+            mCurrentSection = findSectionById(sectionId);
+        }
         mCurrentVideo = null; // fast scroll through the sections (fix empty selected item)
         updateCurrentSection();
         restoreSelectedItems(); // Don't place anywhere else
@@ -1323,7 +1434,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             }
         }
 
-        return null;
+        return mSectionsMapping.get(sectionId);
     }
 
     private int findSectionIndex(int sectionId) {
@@ -1331,12 +1442,20 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return -1;
         }
 
+        int resolvedId = sectionId;
+        if (getContext() != null && CardStyleData.instance(getContext()).isCompactNavigationEnabled()) {
+            int hubId = findHubForSubSection(sectionId);
+            if (hubId != -1) {
+                resolvedId = hubId;
+            }
+        }
+
         int sectionIndex = -1;
 
         for (BrowseSection section : mErrorSections) {
             if (section.isEnabled()) {
                 sectionIndex++;
-                if (section.getId() == sectionId) {
+                if (section.getId() == resolvedId) {
                     return sectionIndex;
                 }
             }
@@ -1345,7 +1464,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         for (BrowseSection section : mSections) {
             if (section.isEnabled()) {
                 sectionIndex++;
-                if (section.getId() == sectionId) {
+                if (section.getId() == resolvedId) {
                     return sectionIndex;
                 }
             }
@@ -1472,6 +1591,15 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     public void selectSection(int sectionId) {
         getViewManager().startView(BrowseView.class); // focus view
+
+        if (getContext() != null && CardStyleData.instance(getContext()).isCompactNavigationEnabled()) {
+            int hubId = findHubForSubSection(sectionId);
+            if (hubId == BrowseSection.ID_DISCOVER) {
+                CardStyleData.instance(getContext()).setLastDiscoverTabId(sectionId);
+            } else if (hubId == BrowseSection.ID_LIBRARY) {
+                CardStyleData.instance(getContext()).setLastLibraryTabId(sectionId);
+            }
+        }
 
         if (getView() == null) {
             mBootstrapSectionId = sectionId;

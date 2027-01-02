@@ -86,6 +86,8 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
     private final OnActionClickedListener mActionListener;
     private final PlayerTweaksData mPlayerTweaksData;
     private final GeneralData mGeneralData;
+    private final Action mMoreAction;
+    private static final int ACTION_MORE_ID = 0x70A10001;
     private int mPreviousAction = KeyEvent.ACTION_UP;
 
     public VideoPlayerGlue(
@@ -133,32 +135,35 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
         putAction(new RotateAction(context));
         putAction(new FlipAction(context));
         putAction(new SoundOffAction(context));
+
+        mMoreAction = new Action(ACTION_MORE_ID, context.getString(R.string.menu_group_more));
+        mMoreAction.setIcon(ContextCompat.getDrawable(context, R.drawable.icon_more_horiz));
     }
 
     @Override
     protected void onCreatePrimaryActions(ArrayObjectAdapter adapter) {
-        // Order matters, super.onCreatePrimaryActions() will create the play / pause action.
-        // Will display as follows:
-        // play/pause, previous, rewind, fast forward, next
-        //   > /||      |<        <<        >>         >|
+        boolean compactHud = com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(getContext()).isCompactPlayerHudEnabled();
+
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_PLAY_PAUSE)) {
             super.onCreatePrimaryActions(adapter);
         }
-
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_PREVIOUS)) {
             adapter.add(mSkipPreviousAction);
         }
-        //adapter.add(mRewindAction);
-        //adapter.add(mFastForwardAction);
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_NEXT)) {
             adapter.add(mSkipNextAction);
-        }
-        if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE)) {
-            adapter.add(mActions.get(R.id.action_repeat));
         }
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_VIDEO_SPEED)) {
             adapter.add(mActions.get(R.id.action_video_speed));
         }
+        if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE)) {
+            adapter.add(mActions.get(R.id.action_repeat));
+        }
+
+        if (compactHud) {
+            return;
+        }
+
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_PIP)) {
             adapter.add(mActions.get(R.id.action_pip));
         }
@@ -196,17 +201,13 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
 
     @Override
     protected void onCreateSecondaryActions(ArrayObjectAdapter adapter) {
-        // Does nothing
         super.onCreateSecondaryActions(adapter);
-
-        // MAX: 7 items. But with custom modification it supports more.
-        // Origin: {@link androidx.leanback.widget.ControlBarPresenter#MAX_CONTROLS}
-        // Custom mod: {@link com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.ControlBarPresenter#MAX_CONTROLS}
+        boolean compactHud = com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData.instance(getContext()).isCompactPlayerHudEnabled();
 
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_HIGH_QUALITY)) {
             adapter.add(mActions.get(R.id.lb_control_high_quality));
         }
-        if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_OPEN_CHANNEL)) {
+        if (!compactHud && mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_OPEN_CHANNEL)) {
             adapter.add(mActions.get(R.id.action_channel));
         }
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_LIKE)) {
@@ -215,17 +216,24 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_DISLIKE)) {
             adapter.add(mActions.get(R.id.action_thumbs_down));
         }
+        if (compactHud && mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_CHAT)) {
+            adapter.add(mActions.get(R.id.action_chat));
+        }
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_SUBTITLES)) {
             adapter.add(mActions.get(R.id.lb_control_closed_captioning));
         }
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_ADD_TO_PLAYLIST)) {
             adapter.add(mActions.get(R.id.action_playlist_add));
         }
-        if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_SUBSCRIBE)) {
+        if (!compactHud && mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_SUBSCRIBE)) {
             adapter.add(mActions.get(R.id.action_subscribe));
         }
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_VIDEO_INFO)) {
             adapter.add(mActions.get(R.id.action_info));
+        }
+        if (compactHud) {
+            adapter.add(mMoreAction);
+            return;
         }
         if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_PLAYBACK_QUEUE)) {
             adapter.add(mActions.get(R.id.action_playback_queue));
@@ -325,6 +333,7 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
 
         if (iconUrl == null) {
             channelAction.setIcon(ContextCompat.getDrawable(getContext(), R.drawable.action_channel));
+            setChannelAvatarDrawable(null);
             invalidateUi(channelAction);
             return;
         }
@@ -339,9 +348,28 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
                     public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
                         channelAction.setIcon(resource);
                         channelAction.setPadding(3);
+                        setChannelAvatarDrawable(resource.getConstantState() != null
+                                ? resource.getConstantState().newDrawable(getContext().getResources()).mutate()
+                                : resource);
                         invalidateUi(channelAction);
                     }
                 });
+    }
+
+    public void setActionBadges(String likeCount, String dislikeCount, String commentCount) {
+        updateActionBadge(R.id.action_thumbs_up, likeCount);
+        updateActionBadge(R.id.action_thumbs_down, dislikeCount);
+        updateActionBadge(R.id.action_chat, commentCount);
+    }
+
+    private void updateActionBadge(int actionId, String badge) {
+        Action action = mActions.get(actionId);
+        if (action == null) {
+            return;
+        }
+        String clean = (badge != null && !badge.trim().isEmpty()) ? badge.trim() : null;
+        action.setLabel2(clean);
+        invalidateUi(action);
     }
 
     public void setNextTitle(CharSequence title) {
@@ -390,7 +418,10 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
         boolean handled = false;
 
         // Primary actions are handled manually.
-        if (action == mRewindAction) {
+        if (action == mMoreAction) {
+            showPlayerMoreDialog();
+            handled = true;
+        } else if (action == mRewindAction) {
             rewind();
             handled = true;
         } else if (action == mFastForwardAction) {
@@ -410,6 +441,46 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
         }
 
         return handled;
+    }
+
+    private void showPlayerMoreDialog() {
+        Context ctx = getContext();
+        com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter dialog =
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter.instance(ctx);
+
+        appendMoreActionItem(dialog, R.id.action_channel, R.drawable.icon_channels);
+        appendMoreActionItem(dialog, R.id.action_subscribe, R.drawable.icon_subscriptions);
+        dialog.appendSingleButton(((com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem)
+                com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem.from(
+                        ctx.getString(R.string.quick_toggles_title), o -> {
+                            dialog.closeDialog();
+                            com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.QuickTogglesPresenter
+                                    .instance(ctx).show();
+                        })).setIconResId(R.drawable.icon_settings));
+        appendMoreActionItem(dialog, R.id.action_pip, R.drawable.browse_title_pip);
+        appendMoreActionItem(dialog, R.id.action_screen_dimming, R.drawable.icon_audio_only);
+        appendMoreActionItem(dialog, R.id.action_playback_queue, R.drawable.icon_queue);
+        appendMoreActionItem(dialog, R.id.action_video_stats, R.drawable.settings_about);
+        appendMoreActionItem(dialog, R.id.action_search, R.drawable.settings_search);
+        appendMoreActionItem(dialog, R.id.action_share, R.drawable.icon_share_menu);
+
+        dialog.showDialog(ctx.getString(R.string.menu_group_more));
+    }
+
+    private void appendMoreActionItem(
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter dialog,
+            int actionId, int iconRes) {
+        Action act = mActions.get(actionId);
+        if (act == null || act.getLabel1() == null || act.getLabel1().length() == 0) {
+            return;
+        }
+        CharSequence label = act.getLabel1();
+        dialog.appendSingleButton(((com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem)
+                com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem.from(label, o -> {
+                    dialog.closeDialog();
+                    mActionListener.onAction(actionId, getActionIndex(act));
+                    invalidateUi(act);
+                })).setIconResId(iconRes));
     }
 
     private boolean dispatchLongClickAction(Action action) {

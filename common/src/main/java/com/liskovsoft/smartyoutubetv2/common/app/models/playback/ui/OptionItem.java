@@ -14,4 +14,5 @@ public interface OptionItem {
     OptionItem[] getRadio();
     ChatReceiver getChatReceiver();
     CommentsReceiver getCommentsReceiver();
+    default int getIconResId() { return 0; }
 }

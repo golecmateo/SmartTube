@@ -1,8 +1,21 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings;
 
+import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.leanback.widget.ArrayObjectAdapter;
 import androidx.leanback.widget.OnItemViewClickedListener;
 import androidx.leanback.widget.Presenter;
@@ -12,8 +25,11 @@ import androidx.leanback.widget.VerticalGridPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.SettingsSearchPresenter;
+import com.liskovsoft.smartyoutubetv2.common.prefs.CardStyleData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.ThemeTokens;
 import com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.tv.R;
@@ -49,6 +65,93 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         if (getMainFragmentAdapter().getFragmentHost() != null) {
             getMainFragmentAdapter().getFragmentHost().notifyDataReady(getMainFragmentAdapter());
         }
+    }
+
+    @Override
+    public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
+        View gridView = super.onCreateView(inflater, container, savedInstanceState);
+        if (gridView == null || getContext() == null) {
+            return gridView;
+        }
+
+        Context ctx = getContext();
+        float d = ctx.getResources().getDisplayMetrics().density;
+        ThemeTokens tokens = CardStyleData.instance(ctx).getTokens();
+
+        FrameLayout wrapper = new FrameLayout(ctx);
+        wrapper.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        gridView.setPadding(gridView.getPaddingLeft(), gridView.getPaddingTop() + Math.round(68f * d),
+                gridView.getPaddingRight(), gridView.getPaddingBottom());
+        if (gridView instanceof ViewGroup) {
+            ((ViewGroup) gridView).setClipToPadding(false);
+        }
+        wrapper.addView(gridView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Full-width Settings Search pill bar spanning cleanly above the settings grid.
+        LinearLayout searchBar = new LinearLayout(ctx);
+        searchBar.setId(View.generateViewId());
+        searchBar.setOrientation(LinearLayout.HORIZONTAL);
+        searchBar.setGravity(Gravity.CENTER_VERTICAL);
+        searchBar.setFocusable(true);
+        searchBar.setFocusableInTouchMode(true);
+        searchBar.setPadding(Math.round(18f * d), 0, Math.round(18f * d), 0);
+        searchBar.setBackground(createSearchBarBg(d, tokens));
+
+        ImageView icon = new ImageView(ctx);
+        icon.setImageDrawable(ContextCompat.getDrawable(ctx, R.drawable.settings_search));
+        icon.setColorFilter(tokens.inkResting);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(Math.round(20f * d), Math.round(20f * d));
+        iconLp.setMarginEnd(Math.round(12f * d));
+        searchBar.addView(icon, iconLp);
+
+        TextView hint = new TextView(ctx);
+        hint.setText(ctx.getString(R.string.settings_search_bar_hint));
+        hint.setTextColor(tokens.inkResting);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        hint.setSingleLine(true);
+        searchBar.addView(hint, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        searchBar.setOnFocusChangeListener((v, hasFocus) -> {
+            ThemeTokens live = CardStyleData.instance(v.getContext()).getTokens();
+            icon.setColorFilter(hasFocus ? live.accent : live.inkResting);
+            hint.setTextColor(hasFocus ? live.inkPrimary : live.inkResting);
+        });
+        searchBar.setOnClickListener(v -> SettingsSearchPresenter.instance(v.getContext()).show());
+
+        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(46f * d));
+        barLp.topMargin = Math.round(88f * d);
+        barLp.setMarginStart(Math.round(48f * d));
+        barLp.setMarginEnd(Math.round(48f * d));
+        wrapper.addView(searchBar, barLp);
+
+        return wrapper;
+    }
+
+    private static StateListDrawable createSearchBarBg(float d, ThemeTokens tokens) {
+        float r = 23f * d;
+
+        GradientDrawable resting = new GradientDrawable();
+        resting.setShape(GradientDrawable.RECTANGLE);
+        resting.setCornerRadius(r);
+        resting.setColor(tokens.surface1);
+        resting.setStroke(Math.max(1, Math.round(1f * d)), tokens.hairline);
+
+        GradientDrawable focused = new GradientDrawable();
+        focused.setShape(GradientDrawable.RECTANGLE);
+        focused.setCornerRadius(r);
+        focused.setColor(tokens.surface2);
+        focused.setStroke(Math.max(2, Math.round(2f * d)), tokens.accent);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] { android.R.attr.state_focused }, focused);
+        states.addState(new int[] { android.R.attr.state_pressed }, focused);
+        states.addState(new int[] {}, resting);
+        return states;
     }
 
     @Override

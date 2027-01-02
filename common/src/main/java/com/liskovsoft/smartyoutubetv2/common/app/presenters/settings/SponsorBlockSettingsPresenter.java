@@ -38,6 +38,9 @@ public class SponsorBlockSettingsPresenter extends BasePresenter<Void> {
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
 
         appendSponsorBlockSwitch(settingsPresenter);
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.dearrow_provider),
+                o -> DeArrowSettingsPresenter.instance(getContext()).show()));
         appendExcludeChannelButton(settingsPresenter);
         appendActionsCategory(settingsPresenter);
         appendColorMarkersCategory(settingsPresenter);
@@ -45,7 +48,7 @@ public class SponsorBlockSettingsPresenter extends BasePresenter<Void> {
         appendMiscCategory(settingsPresenter);
         appendLinks(settingsPresenter);
 
-        settingsPresenter.showDialog(getContext().getString(R.string.content_block_provider), onFinish);
+        settingsPresenter.showDialog(getContext().getString(R.string.settings_sponsorblock_dearrow), onFinish);
     }
 
     public void show() {

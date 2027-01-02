@@ -107,14 +107,13 @@ public final class UiStyleHelper {
         rv.setClipToPadding(false);
 
         for (int i = 0; i < rv.getChildCount(); i++) {
-            View child = rv.getChildAt(i);
-            child.setBackground(createDialogItemPillDrawable(child.getContext()));
+            styleDialogRow(rv.getChildAt(i));
         }
 
         rv.addOnChildAttachStateChangeListener(new RecyclerView.OnChildAttachStateChangeListener() {
             @Override
             public void onChildViewAttachedToWindow(@NonNull View child) {
-                child.setBackground(createDialogItemPillDrawable(child.getContext()));
+                styleDialogRow(child);
             }
 
             @Override
@@ -122,6 +121,28 @@ public final class UiStyleHelper {
                 // NOP
             }
         });
+    }
+
+    private static void styleDialogRow(View child) {
+        if (child == null) {
+            return;
+        }
+        Context ctx = child.getContext();
+        child.setBackground(createDialogItemPillDrawable(ctx));
+        View iconView = child.findViewById(android.R.id.icon);
+        if (iconView instanceof android.widget.ImageView && iconView.getVisibility() == View.VISIBLE) {
+            android.widget.ImageView iv = (android.widget.ImageView) iconView;
+            ThemeTokens tokens = CardStyleData.instance(ctx).getTokens();
+            iv.setColorFilter(child.hasFocus() ? tokens.inkPrimary : tokens.inkResting);
+            final View.OnFocusChangeListener prev = child.getOnFocusChangeListener();
+            child.setOnFocusChangeListener((v, hasFocus) -> {
+                ThemeTokens live = CardStyleData.instance(v.getContext()).getTokens();
+                iv.setColorFilter(hasFocus ? live.inkPrimary : live.inkResting);
+                if (prev != null) {
+                    prev.onFocusChange(v, hasFocus);
+                }
+            });
+        }
     }
 
     /**
@@ -190,6 +211,30 @@ public final class UiStyleHelper {
         states.addState(new int[] { android.R.attr.state_focused }, focused);
         states.addState(new int[] { android.R.attr.state_pressed }, focused);
         states.addState(new int[] {}, new ColorDrawable(Color.TRANSPARENT));
+        return states;
+    }
+
+    /** Translucent capsule pill for Player HUD controls displaying an inline count (e.g. Likes, Dislikes, Comments). */
+    public static Drawable createPlayerPillDrawable(Context ctx) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        ThemeTokens tokens = CardStyleData.instance(ctx).getTokens();
+
+        GradientDrawable resting = new GradientDrawable();
+        resting.setShape(GradientDrawable.RECTANGLE);
+        resting.setCornerRadius(21f * d);
+        resting.setColor((tokens.surface1 & 0x00FFFFFF) | 0xB8000000);
+        resting.setStroke(Math.max(1, Math.round(1f * d)), 0x22FFFFFF);
+
+        GradientDrawable focused = new GradientDrawable();
+        focused.setShape(GradientDrawable.RECTANGLE);
+        focused.setCornerRadius(21f * d);
+        focused.setColor((tokens.surface2 & 0x00FFFFFF) | 0xEB000000);
+        focused.setStroke(Math.max(2, Math.round(2f * d)), 0xFFF5F5F7);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] { android.R.attr.state_focused }, focused);
+        states.addState(new int[] { android.R.attr.state_pressed }, focused);
+        states.addState(new int[] {}, resting);
         return states;
     }
 

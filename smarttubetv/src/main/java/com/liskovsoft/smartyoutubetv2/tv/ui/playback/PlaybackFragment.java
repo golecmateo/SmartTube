@@ -986,6 +986,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             // Preserve player formatting
             mPlayerGlue.setTitle(video.getTitleFull() != null ? video.getTitleFull() : "...");
             mPlayerGlue.setSubtitle(video.getSecondTitleFull() != null ? createSubtitle(video) : "...");
+            mPlayerGlue.setActionBadges(
+                    formatCompactCount(video.likeCount),
+                    formatCompactCount(video.dislikeCount),
+                    formatCompactCount(video.commentCount));
             mPlayerGlue.setVideo(video);
         }
     }
@@ -1001,30 +1005,75 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     private CharSequence createSubtitle(Video video) {
-        CharSequence result = video.getSecondTitleFull();
+        CharSequence raw = video.getSecondTitleFull();
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        if (raw != null) {
+            String s = raw.toString();
+            int delimIdx = s.indexOf(Video.TERTIARY_TEXT_DELIM);
+            if (delimIdx > 0) {
+                String authorPart = s.substring(0, delimIdx).trim();
+                String restPart = s.substring(delimIdx);
+                sb.append(authorPart);
+                sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                        0, authorPart.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new android.text.style.ForegroundColorSpan(0xFFF2F4F8),
+                        0, authorPart.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.append(" ").append(restPart);
+            } else {
+                sb.append(raw);
+            }
+        }
 
         if (getContext() != null && video.isLive) {
-            result = TextUtils.concat( result, " ", Video.TERTIARY_TEXT_DELIM, " ", Utils.color(getContext().getString(R.string.badge_live), ContextCompat.getColor(getContext(), R.color.red)));
+            sb.append(" ").append(Video.TERTIARY_TEXT_DELIM).append(" ")
+                    .append(Utils.color(getContext().getString(R.string.badge_live),
+                            ContextCompat.getColor(getContext(), R.color.red)));
         }
 
-        if (getContext() != null && video.likeCount != null) {
-            result = TextUtils.concat(result, " ", Video.TERTIARY_TEXT_DELIM, " ", "\u25B2", Helpers.NON_BREAKING_SPACE, video.likeCount);
-        }
+        return sb;
+    }
 
-        if (getContext() != null && video.dislikeCount != null) {
-            result = TextUtils.concat(result, " ", Video.TERTIARY_TEXT_DELIM, " ", "\u25BC", Helpers.NON_BREAKING_SPACE, video.dislikeCount);
+    private static String formatCompactCount(String raw) {
+        if (raw == null) {
+            return null;
         }
-
-        if (getContext() != null && video.commentCount != null) {
-            result = TextUtils.concat(result, " ", Video.TERTIARY_TEXT_DELIM, " ", video.commentCount.replace(" ", Helpers.NON_BREAKING_SPACE),
-                    " ", getContext().getString(R.string.open_comments));
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return null;
         }
-
-        if (getContext() != null && video.subscriberCount != null) {
-            result = TextUtils.concat(result, " ", Video.TERTIARY_TEXT_DELIM, " ", video.subscriberCount.replace(" ", Helpers.NON_BREAKING_SPACE));
+        // If YouTube already formatted it compactly (e.g. "1,1M", "59,1K"), keep it concise.
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (Character.isLetter(c)) {
+                return trimmed;
+            }
         }
-
-        return result;
+        // Otherwise compact plain grouped integers like "38.746" -> "38.7K" for crisp HUD pills.
+        StringBuilder digits = new StringBuilder(trimmed.length());
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c >= '0' && c <= '9') {
+                digits.append(c);
+            }
+        }
+        if (digits.length() == 0) {
+            return trimmed;
+        }
+        try {
+            long n = Long.parseLong(digits.toString());
+            if (n >= 1_000_000L) {
+                return String.format(java.util.Locale.getDefault(), "%.1fM", n / 1_000_000.0);
+            }
+            if (n >= 10_000L) {
+                return String.format(java.util.Locale.getDefault(), "%.1fK", n / 1_000.0);
+            }
+            if (n >= 1_000L) {
+                return String.format(java.util.Locale.getDefault(), "%.1fK", n / 1_000.0);
+            }
+            return Long.toString(n);
+        } catch (NumberFormatException ignored) {
+            return trimmed;
+        }
     }
 
     private CharSequence createNextTitle(Video video) {

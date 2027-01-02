@@ -109,6 +109,18 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
         clear();
     }
 
+    public List<OptionCategory> drainCategories() {
+        List<OptionCategory> drained = new ArrayList<>(mCategories);
+        mCategories.clear();
+        return drained;
+    }
+
+    public void appendCategories(List<OptionCategory> categories) {
+        if (categories != null) {
+            mCategories.addAll(categories);
+        }
+    }
+
     public void showDialog() {
         showDialog(null, null);
     }
