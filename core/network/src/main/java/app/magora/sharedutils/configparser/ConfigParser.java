@@ -1,0 +1,7 @@
+package app.magora.sharedutils.configparser;
+
+public interface ConfigParser {
+    String get(String key);
+    boolean getBoolean(String key);
+    String[] getArray(String key);
+}

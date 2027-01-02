@@ -1,0 +1,14 @@
+package app.magora.youtubeapi.lounge.models.commands;
+
+import app.magora.googlecommon.common.converters.jsonpath.JsonPath;
+
+public class VoiceParams {
+    public static final String STATUS_START = "INITIATED";
+    public static final String STATUS_STOP = "CANCELED";
+    @JsonPath("$.status")
+    private String mStatus;
+
+    public String getStatus() {
+        return mStatus;
+    }
+}

@@ -1,0 +1,331 @@
+package app.magora.smartyoutubetv2.common.app.models.data;
+
+import app.magora.mediaserviceinterfaces.data.FeedbackEndpoint;
+import app.magora.mediaserviceinterfaces.data.MediaItem;
+import app.magora.mediaserviceinterfaces.data.MediaItemMetadata;
+
+public final class SimpleMediaItem implements MediaItem {
+    private int mId;
+    private String mVideoId;
+    private String mPlaylistId;
+    private String mTitle;
+    private String mReloadPageKey;
+    private String mChannelId;
+    private String mCardImageUrl;
+    private String mParams;
+    private CharSequence mSecondTitle;
+    private String mContentType;
+    private int mType;
+    private String mBackgroundImageUrl;
+    private String mAuthor;
+    private int mPercentWatched;
+    private int mStartTimeSeconds;
+    private String mBadgeText;
+    private boolean mHaseNewContent;
+    private String mVideoPreviewUrl;
+    private int mPlaylistIndex;
+    private boolean mIsLive;
+    private boolean mIsUpcoming;
+    private boolean mIsShorts;
+    private boolean mIsMovie;
+    private boolean mHasUploads;
+    private long mDurationMs;
+    private String mSearchQuery;
+    private String mClickTrackingParams;
+    private String mFeedbackToken;
+    private String mFeedbackToken2;
+    private FeedbackEndpoint mFeedbackEndpoint;
+
+    private SimpleMediaItem() {
+    }
+
+    /**
+     * Copies scalar fields out of a heavyweight Gson-backed MediaItem (e.g. WrapperMediaItem)
+     * so the underlying JSON parse tree can be garbage-collected immediately.
+     */
+    public static MediaItem from(MediaItem item) {
+        if (item == null || item instanceof SimpleMediaItem) {
+            return item;
+        }
+
+        SimpleMediaItem mediaItem = new SimpleMediaItem();
+
+        mediaItem.mId = item.getId();
+        mediaItem.mTitle = item.getTitle();
+        mediaItem.mSecondTitle = item.getSecondTitle();
+        mediaItem.mContentType = item.getContentType();
+        mediaItem.mType = item.getType();
+        mediaItem.mVideoId = item.getVideoId();
+        mediaItem.mChannelId = item.getChannelId();
+        mediaItem.mBackgroundImageUrl = item.getBackgroundImageUrl();
+        mediaItem.mCardImageUrl = item.getCardImageUrl();
+        mediaItem.mAuthor = item.getAuthor();
+        mediaItem.mPercentWatched = item.getPercentWatched();
+        mediaItem.mStartTimeSeconds = item.getStartTimeSeconds();
+        mediaItem.mBadgeText = item.getBadgeText();
+        mediaItem.mHaseNewContent = item.hasNewContent();
+        mediaItem.mVideoPreviewUrl = item.getVideoPreviewUrl();
+        mediaItem.mPlaylistId = item.getPlaylistId();
+        mediaItem.mPlaylistIndex = item.getPlaylistIndex();
+        mediaItem.mParams = item.getParams();
+        mediaItem.mReloadPageKey = item.getReloadPageKey();
+        mediaItem.mIsLive = item.isLive();
+        mediaItem.mIsUpcoming = item.isUpcoming();
+        mediaItem.mIsShorts = item.isShorts();
+        mediaItem.mIsMovie = item.isMovie();
+        mediaItem.mHasUploads = item.hasUploads();
+        mediaItem.mDurationMs = item.getDurationMs();
+        mediaItem.mSearchQuery = item.getSearchQuery();
+        mediaItem.mClickTrackingParams = item.getClickTrackingParams();
+        mediaItem.mFeedbackToken = item.getFeedbackToken();
+        mediaItem.mFeedbackToken2 = item.getFeedbackToken2();
+        mediaItem.mFeedbackEndpoint = item.getFeedbackEndpoint();
+
+        return mediaItem;
+    }
+
+    public static MediaItem from(MediaItemMetadata metadata) {
+        SimpleMediaItem mediaItem = new SimpleMediaItem();
+
+        mediaItem.mTitle = metadata.getTitle();
+        mediaItem.mSecondTitle = metadata.getSecondTitle();
+        mediaItem.mVideoId = metadata.getVideoId();
+        mediaItem.mPlaylistId = metadata.getPlaylistInfo() != null ?
+                metadata.getPlaylistInfo().getPlaylistId() : metadata.getNextVideo() != null ?
+                metadata.getNextVideo().getPlaylistId() : null;
+        mediaItem.mParams = metadata.getParams();
+        mediaItem.mChannelId = metadata.getChannelId();
+
+        return mediaItem;
+    }
+
+    public static MediaItem from(Video video) {
+        SimpleMediaItem mediaItem = new SimpleMediaItem();
+
+        mediaItem.mId = video.id;
+        mediaItem.mTitle = video.getTitle();
+        mediaItem.mSecondTitle = video.getSecondTitle();
+        mediaItem.mContentType = video.category;
+        mediaItem.mType = video.itemType;
+        mediaItem.mVideoId = video.videoId;
+        mediaItem.mChannelId = video.channelId;
+        mediaItem.mBackgroundImageUrl = video.bgImageUrl;
+        mediaItem.mCardImageUrl = video.cardImageUrl;
+        mediaItem.mAuthor = video.author;
+        mediaItem.mPercentWatched = (int) video.percentWatched;
+        mediaItem.mStartTimeSeconds = video.startTimeSeconds;
+        mediaItem.mBadgeText = video.badge;
+        mediaItem.mHaseNewContent = video.hasNewContent;
+        mediaItem.mVideoPreviewUrl = video.previewUrl;
+        mediaItem.mPlaylistId = video.playlistId;
+        mediaItem.mPlaylistIndex = video.playlistIndex;
+        mediaItem.mParams = video.playlistParams;
+        mediaItem.mReloadPageKey = video.reloadPageKey;
+        mediaItem.mIsLive = video.isLive;
+        mediaItem.mIsUpcoming = video.isUpcoming;
+        mediaItem.mIsMovie = video.isMovie;
+        mediaItem.mClickTrackingParams = video.clickTrackingParams;
+        if (video.mediaItem != null) {
+            mediaItem.mFeedbackToken = video.mediaItem.getFeedbackToken();
+            mediaItem.mFeedbackToken2 = video.mediaItem.getFeedbackToken2();
+            mediaItem.mFeedbackEndpoint = video.mediaItem.getFeedbackEndpoint();
+        }
+
+        return mediaItem;
+    }
+
+    @Override
+    public int getType() {
+        return mType;
+    }
+
+    @Override
+    public boolean isLive() {
+        return mIsLive;
+    }
+
+    @Override
+    public boolean isUpcoming() {
+        return mIsUpcoming;
+    }
+
+    @Override
+    public boolean isShorts() {
+        return mIsShorts;
+    }
+
+    @Override
+    public boolean isMovie() {
+        return mIsMovie;
+    }
+
+    @Override
+    public int getPercentWatched() {
+        return mPercentWatched;
+    }
+
+    @Override
+    public int getStartTimeSeconds() {
+        return mStartTimeSeconds;
+    }
+
+    @Override
+    public String getAuthor() {
+        return mAuthor;
+    }
+
+    @Override
+    public String getFeedbackToken() {
+        return mFeedbackToken;
+    }
+
+    @Override
+    public String getFeedbackToken2() {
+        return mFeedbackToken2;
+    }
+
+    @Override
+    public FeedbackEndpoint getFeedbackEndpoint() {
+        return mFeedbackEndpoint;
+    }
+
+    @Override
+    public String getPlaylistId() {
+        return mPlaylistId;
+    }
+
+    @Override
+    public int getPlaylistIndex() {
+        return mPlaylistIndex;
+    }
+
+    @Override
+    public String getParams() {
+        return mParams;
+    }
+
+    @Override
+    public String getReloadPageKey() {
+        return mReloadPageKey;
+    }
+
+    @Override
+    public boolean hasNewContent() {
+        return mHaseNewContent;
+    }
+
+    @Override
+    public int getId() {
+        return mId;
+    }
+
+    @Override
+    public String getTitle() {
+        return mTitle;
+    }
+
+    @Override
+    public CharSequence getSecondTitle() {
+        return mSecondTitle;
+    }
+
+    @Override
+    public String getVideoId() {
+        return mVideoId;
+    }
+
+    @Override
+    public String getContentType() {
+        return mContentType;
+    }
+
+    @Override
+    public long getDurationMs() {
+        return mDurationMs;
+    }
+
+    @Override
+    public String getBadgeText() {
+        return mBadgeText;
+    }
+
+    @Override
+    public String getProductionDate() {
+        return null;
+    }
+
+    @Override
+    public long getPublishedDate() {
+        return 0;
+    }
+
+    @Override
+    public String getCardImageUrl() {
+        return mCardImageUrl;
+    }
+
+    @Override
+    public String getBackgroundImageUrl() {
+        return mBackgroundImageUrl;
+    }
+
+    @Override
+    public int getWidth() {
+        return 0;
+    }
+
+    @Override
+    public int getHeight() {
+        return 0;
+    }
+
+    @Override
+    public String getChannelId() {
+        return mChannelId;
+    }
+
+    @Override
+    public String getVideoPreviewUrl() {
+        return mVideoPreviewUrl;
+    }
+
+    @Override
+    public String getAudioChannelConfig() {
+        return null;
+    }
+
+    @Override
+    public String getPurchasePrice() {
+        return null;
+    }
+
+    @Override
+    public String getRentalPrice() {
+        return null;
+    }
+
+    @Override
+    public int getRatingStyle() {
+        return 0;
+    }
+
+    @Override
+    public double getRatingScore() {
+        return 0;
+    }
+
+    @Override
+    public boolean hasUploads() {
+        return mHasUploads;
+    }
+
+    @Override
+    public String getClickTrackingParams() {
+        return mClickTrackingParams;
+    }
+
+    @Override
+    public String getSearchQuery() {
+        return mSearchQuery;
+    }
+}

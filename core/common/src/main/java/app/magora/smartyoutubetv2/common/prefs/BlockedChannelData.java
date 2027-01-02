@@ -1,0 +1,330 @@
+package app.magora.smartyoutubetv2.common.prefs;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.util.Pair;
+
+import androidx.annotation.NonNull;
+
+import app.magora.sharedutils.helpers.FibonacciLongSet;
+import app.magora.sharedutils.helpers.Helpers;
+import app.magora.smartyoutubetv2.common.prefs.AppPrefs.ProfileChangeListener;
+import app.magora.smartyoutubetv2.common.utils.Utils;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Map.Entry;
+import java.util.Set;
+import java.util.TreeSet;
+
+public class BlockedChannelData implements ProfileChangeListener {
+    private static final String BLOCKED_CHANNEL_DATA = "blocked_channel_data";
+    @SuppressLint("StaticFieldLeak")
+    private static BlockedChannelData sInstance;
+    private final AppPrefs mPrefs;
+    private final TreeSet<Channel> mChannels =
+            new TreeSet<>((channel1, channel2) -> {
+                int result = Helpers.compareToIgnoreCase(channel1.channelName, channel2.channelName);
+                // Keep same named channels with different ids
+                return result != 0 ? result : String.valueOf(channel1.channelId).compareTo(String.valueOf(channel2.channelId));
+            });
+    private final Set<String> mBlockedIds = new HashSet<>();
+    private final Set<String> mBlockedNamesWithoutId = new HashSet<>();
+    private final Set<String> mBlockedAllNames = new HashSet<>();
+    private final FibonacciLongSet mBlockedIdHashes = new FibonacciLongSet(16);
+    private final FibonacciLongSet mBlockedNameHashes = new FibonacciLongSet(16);
+    private final Runnable mPersistStateInt = this::persistStateInt;
+    private final List<BlockedChannelListener> mListeners = new ArrayList<>();
+
+    private static class Channel {
+        public String channelId;
+        public String channelName;
+
+        public Channel(String channelId, String channelName) {
+            this.channelId = channelId;
+            this.channelName = normalizeName(channelName);
+        }
+
+        public static Channel fromString(String specs) {
+            String[] split = Helpers.splitObj(specs);
+
+            if (split == null || split.length != 2) {
+                return null;
+            }
+
+            return new Channel(Helpers.parseStr(split[0]), Helpers.parseStr(split[1]));
+        }
+
+        @NonNull
+        @Override
+        public String toString() {
+            return Helpers.mergeObj(channelId, channelName);
+        }
+    }
+
+    public interface BlockedChannelListener {
+        void onChanged();
+    }
+
+    private BlockedChannelData(Context context) {
+        mPrefs = AppPrefs.instance(context);
+        mPrefs.addListener(this);
+        restoreState();
+    }
+
+    public static BlockedChannelData instance(Context context) {
+        if (sInstance == null) {
+            sInstance = new BlockedChannelData(context.getApplicationContext());
+        }
+
+        return sInstance;
+    }
+
+    /**
+     * Add a channel to the block list
+     */
+    public void addChannel(String channelId, String channelName) {
+        if (Helpers.allNulls(channelId, channelName)) {
+            return;
+        }
+
+        replaceChannel(new Channel(channelId, channelName));
+        rebuildIndex();
+
+        persistState();
+        notifyListeners();
+    }
+
+    /**
+     * Remove a channel from the list
+     */
+    public void removeChannel(String channelId, String channelName) {
+        if (Helpers.allNulls(channelId, channelName) || mChannels.isEmpty()) {
+            return;
+        }
+
+        removeMatchingChannels(new Channel(channelId, channelName));
+        rebuildIndex();
+
+        persistState();
+        notifyListeners();
+    }
+
+    /**
+     * Check if a channel is blocked
+     */
+    public boolean containsChannel(String channelId, String channelName) {
+        if (mChannels.isEmpty()) {
+            return false;
+        }
+
+        if (channelId != null) {
+            if (mBlockedIdHashes.contains(FibonacciLongSet.hashString64(channelId))
+                    && mBlockedIds.contains(channelId)) {
+                return true;
+            }
+            if (mBlockedNamesWithoutId.isEmpty() || channelName == null) {
+                return false;
+            }
+            String normalized = normalizeName(channelName);
+            if (normalized == null
+                    || !mBlockedNameHashes.contains(FibonacciLongSet.hashStringIgnoreCase64(normalized))) {
+                return false;
+            }
+            return mBlockedNamesWithoutId.contains(normalized.toLowerCase(Locale.ROOT));
+        }
+
+        if (channelName == null || mBlockedAllNames.isEmpty()) {
+            return false;
+        }
+
+        String normalized = normalizeName(channelName);
+        if (normalized == null
+                || !mBlockedNameHashes.contains(FibonacciLongSet.hashStringIgnoreCase64(normalized))) {
+            return false;
+        }
+        return mBlockedAllNames.contains(normalized.toLowerCase(Locale.ROOT));
+    }
+
+    private void rebuildIndex() {
+        mBlockedIds.clear();
+        mBlockedNamesWithoutId.clear();
+        mBlockedAllNames.clear();
+        mBlockedIdHashes.clear();
+        mBlockedNameHashes.clear();
+
+        for (Channel item : mChannels) {
+            if (item.channelId != null) {
+                mBlockedIds.add(item.channelId);
+                mBlockedIdHashes.add(FibonacciLongSet.hashString64(item.channelId));
+            }
+            if (item.channelName != null) {
+                String lower = item.channelName.toLowerCase(Locale.ROOT);
+                mBlockedAllNames.add(lower);
+                mBlockedNameHashes.add(FibonacciLongSet.hashStringIgnoreCase64(lower));
+                if (item.channelId == null) {
+                    mBlockedNamesWithoutId.add(lower);
+                }
+            }
+        }
+    }
+
+    /**
+     * Ids decide when both sides have one. Otherwise, fall back to the name.
+     */
+    private static boolean matches(Channel item, String channelId, String channelName) {
+        if (channelId != null && item.channelId != null) {
+            return channelId.equals(item.channelId);
+        }
+
+        return channelName != null && channelName.equalsIgnoreCase(item.channelName);
+    }
+
+    /**
+     * Strip view count / age suffix glued to the author name
+     * (e.g. "Dave's Garage \u00A0 840K \u00A0 2mo ago"). Also cleans up entries stored that way.
+     */
+    private static String normalizeName(String name) {
+        if (name == null) {
+            return null;
+        }
+
+        int len = name.length();
+        int cut = -1;
+        for (int i = 0; i < len; i++) {
+            char c = name.charAt(i);
+            if (c == '\u00A0' || c == '\u2022') {
+                cut = i;
+                break;
+            }
+        }
+
+        if (cut == -1) {
+            return name.trim();
+        }
+
+        String result = name.substring(0, cut).trim();
+        return result.isEmpty() ? name.trim() : result;
+    }
+
+    private void removeMatchingChannels(Channel channel) {
+        Iterator<Channel> iterator = mChannels.iterator();
+
+        while (iterator.hasNext()) {
+            if (matches(iterator.next(), channel.channelId, channel.channelName)) {
+                iterator.remove();
+            }
+        }
+    }
+
+    private void replaceChannel(Channel channel) {
+        removeMatchingChannels(channel);
+        mChannels.add(channel);
+    }
+
+    /**
+     * Get all blocked channels with their names
+     *
+     * @return List of channelId -> channel name
+     */
+    public List<Pair<String, String>> getChannelIdsWithNames() {
+        List<Pair<String, String>> result = new ArrayList<>();
+
+        for (Channel item : mChannels) {
+            result.add(new Pair<>(item.channelId, item.channelName));
+        }
+
+        return result;
+    }
+
+    /**
+     * Get the count of blacklisted channels
+     *
+     * @return Number of blacklisted channels
+     */
+    public int getChannelCount() {
+        return mChannels.size();
+    }
+
+    public boolean isEmpty() {
+        return mChannels.isEmpty();
+    }
+
+    /**
+     * Clear all blacklisted channels
+     */
+    public void clear() {
+        mChannels.clear();
+        rebuildIndex();
+        persistState();
+    }
+
+    private synchronized void restoreState() {
+        String data = mPrefs.getProfileData(BLOCKED_CHANNEL_DATA);
+
+        String[] split = Helpers.splitData(data);
+
+        mChannels.clear();
+
+        for (Channel channel : Helpers.parseList(split, 0, Channel::fromString)) {
+            replaceChannel(channel);
+        }
+        // null
+
+        rebuildIndex();
+        restoreOldData(split);
+        rebuildIndex();
+    }
+
+    private void restoreOldData(String[] split) {
+        Map<String, String> channelIdsWithNames = Helpers.parseMap(split, 1, Helpers::parseStr, Helpers::parseStr);
+
+        if (!channelIdsWithNames.isEmpty()) {
+            for (Entry<String, String> entry : channelIdsWithNames.entrySet()) {
+                Channel channel = new Channel(entry.getKey(), entry.getValue());
+                if (!containsChannel(channel.channelId, channel.channelName)) {
+                    mChannels.add(channel);
+                }
+            }
+        }
+    }
+
+    public void persistNow() {
+        Utils.post(mPersistStateInt);
+    }
+
+    private void persistState() {
+        Utils.postDelayed(mPersistStateInt, 10_000);
+    }
+
+    private void persistStateInt() {
+        // Convert Set to List for persistence
+        mPrefs.setProfileData(BLOCKED_CHANNEL_DATA, Helpers.mergeData(
+                mChannels, null));
+    }
+
+    public void addListener(BlockedChannelListener listener) {
+        if (!mListeners.contains(listener)) {
+            mListeners.add(listener);
+        }
+    }
+
+    public void removeListener(BlockedChannelListener listener) {
+        mListeners.remove(listener);
+    }
+
+    private void notifyListeners() {
+        for (BlockedChannelListener listener : mListeners) {
+            listener.onChanged();
+        }
+    }
+
+    @Override
+    public void onProfileChanged() {
+        restoreState();
+    }
+}

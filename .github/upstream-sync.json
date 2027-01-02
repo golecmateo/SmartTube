@@ -1,0 +1,20 @@
+{
+  "last_synced_at": "2027-01-02",
+  "upstreams": {
+    "yuliskov/MediaServiceCore": {
+      "branch": "master",
+      "base_sha": "f03060c93fc18150906d635f65bfcd45932ab2a8",
+      "local_subdir": "core"
+    },
+    "yuliskov/SmartTube": {
+      "branch": "master",
+      "base_sha": "0ccb2c6b8414590ed78dc6fc33e43eda4b706659",
+      "local_subdir": "."
+    },
+    "yuliskov/SharedModules": {
+      "branch": "master",
+      "base_sha": "8dc8d5df49e5810c07cf382ff05e075e239fa3bd",
+      "local_subdir": "core"
+    }
+  }
+}

@@ -1,0 +1,68 @@
+name: Upstream Sync Watch
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect upstream commits for YouTube / SABR / PoToken fixes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          SYNC_FILE=".github/upstream-sync.json"
+          REPORT="upstream_report.md"
+          echo "# Upstream Sync Digest" > "$REPORT"
+          echo "" >> "$REPORT"
+          echo "Automated check for new commits in upstream SmartTube, MediaServiceCore, and SharedModules." >> "$REPORT"
+          echo "" >> "$REPORT"
+
+          FOUND_NEW=0
+          for REPO in "yuliskov/MediaServiceCore" "yuliskov/SmartTube" "yuliskov/SharedModules"; do
+            BASE_SHA=$(jq -r ".upstreams[\"$REPO\"].base_sha" "$SYNC_FILE")
+            BRANCH=$(jq -r ".upstreams[\"$REPO\"].branch" "$SYNC_FILE")
+            SUBDIR=$(jq -r ".upstreams[\"$REPO\"].local_subdir" "$SYNC_FILE")
+            HEAD_SHA=$(gh api "repos/$REPO/commits/$BRANCH" --jq '.sha' || echo "")
+            if [ -z "$HEAD_SHA" ] || [ "$HEAD_SHA" = "$BASE_SHA" ]; then
+              echo "## $REPO: up to date (\`${BASE_SHA:0:7}\`)" >> "$REPORT"
+              echo "" >> "$REPORT"
+              continue
+            fi
+
+            FOUND_NEW=1
+            echo "## $REPO (new commits on \`$BRANCH\`, local path: \`$SUBDIR\`)" >> "$REPORT"
+            echo "" >> "$REPORT"
+            gh api "repos/$REPO/commits?sha=$BRANCH&per_page=15" \
+              --jq '.[] | "- [`\(.sha[0:7])`](\(.html_url)) \(.commit.message | split("\n")[0]) (\(.commit.author.date[0:10]))"' \
+              >> "$REPORT"
+            echo "" >> "$REPORT"
+            echo '```bash' >> "$REPORT"
+            echo "# To inspect or apply a specific upstream commit into this monorepo (auto-remaps paths & packages):" >> "$REPORT"
+            echo "curl -sL https://github.com/$REPO/commit/<SHA>.patch | sed 's|com/liskovsoft|app/magora|g; s|com\\.liskovsoft|app.magora|g; s|youtubeapi/|core/youtube/|g; s|sharedutils/|core/network/|g; s|smarttubetv/|app/|g' | git apply --check" >> "$REPORT"
+            echo '```' >> "$REPORT"
+            echo "" >> "$REPORT"
+          done
+
+          if [ "$FOUND_NEW" -eq 0 ]; then
+            echo "No new upstream commits found."
+            exit 0
+          fi
+
+          TITLE="Upstream Sync Digest (MediaServiceCore & SmartTube)"
+          EXISTING=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --body-file "$REPORT"
+          else
+            gh issue create --title "$TITLE" --body-file "$REPORT"
+          fi

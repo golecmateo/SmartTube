@@ -1,0 +1,8 @@
+package app.magora.smartyoutubetv2.common.exoplayer.controller;
+
+import app.magora.smartyoutubetv2.common.app.models.data.Video;
+
+public interface PlayerView {
+    void setQualityInfo(String info);
+    void setVideo(Video video);
+}

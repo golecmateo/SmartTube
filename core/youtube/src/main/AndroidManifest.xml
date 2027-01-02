@@ -1,0 +1,26 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools"
+          package="app.magora.youtubeapi">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- WebViewUtils -->
+    <uses-feature android:name="android.hardware.usb.host" />
+
+    <!-- NOTE: use older api -->
+    <uses-sdk tools:overrideLibrary="
+        com.squareup.quickjs,
+        androidx.webkit"/>
+
+    <application>
+        <!-- Ephemeral isolated process for WebView BotGuard PoToken minting (keeps Chromium out of main process) -->
+        <service
+            android:name="app.magora.youtubeapi.app.potokennp2.remote.PoTokenProcessService"
+            android:exported="false"
+            android:process=":potoken" />
+
+        <!-- Ephemeral isolated process for V8 JS n/sig solving (reclaims libj2v8.so + V8 heap when idle) -->
+        <service
+            android:name="app.magora.youtubeapi.app.nsigsolver.remote.JsSolverProcessService"
+            android:exported="false"
+            android:process=":js" />
+    </application>
+</manifest>

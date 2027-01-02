@@ -1,0 +1,88 @@
+package app.magora.smartyoutubetv2.tv.ui.widgets.chat;
+
+import android.app.ActivityManager;
+import android.content.Context;
+import android.os.Build;
+import android.util.AttributeSet;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.RecyclerView;
+import com.bumptech.glide.Glide;
+import app.magora.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
+import app.magora.smartyoutubetv2.common.prefs.PlayerTweaksData;
+import app.magora.smartyoutubetv2.tv.util.ViewUtil;
+
+public class LiveChatView extends RecyclerView {
+    private ChatReceiver mChatReceiver;
+    private TvMessagesAdapter mAdapter;
+
+    public LiveChatView(Context context) {
+        super(context);
+    }
+
+    public LiveChatView(Context context, @Nullable AttributeSet attrs) {
+        super(context, attrs);
+    }
+
+    public LiveChatView(Context context, @Nullable AttributeSet attrs, int defStyle) {
+        super(context, attrs, defStyle);
+    }
+
+    @Override
+    public void requestLayout() {
+        super.requestLayout();
+        setFocusable(false);
+    }
+
+    public void setChatReceiver(ChatReceiver chatReceiver) {
+        if (mChatReceiver != null) {
+            mChatReceiver.setCallback(null);
+            mChatReceiver = null;
+        }
+
+        if (mAdapter != null) {
+            mAdapter.clear();
+        }
+
+        mChatReceiver = chatReceiver;
+
+        if (mChatReceiver == null) {
+            setVisibility(View.GONE);
+            return;
+        }
+
+        alignChat();
+
+        setVisibility(View.VISIBLE);
+
+        if (mAdapter == null) {
+            // #5852 / #4702: Bounded 60-item ring; skip Glide avatar loads on low-RAM TVs (text-only authors).
+            ActivityManager am = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
+            boolean lowRam = am != null && Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice();
+            TvMessagesAdapter.AvatarLoader loader = lowRam ? null : (imageView, url) ->
+                    Glide.with(getContext())
+                            .load(url)
+                            .apply(ViewUtil.glideOptions())
+                            .circleCrop()
+                            .into(imageView);
+            mAdapter = new TvMessagesAdapter(loader, false, true, 20);
+            mAdapter.setMaxItemsCount(60);
+            mAdapter.attachTo(this, true);
+        }
+
+        mChatReceiver.setCallback(chatItem -> mAdapter.addToStart(ChatItemMessage.from(chatItem), true));
+    }
+
+    private void alignChat() {
+        int gravity = Gravity.RIGHT;
+
+        if (PlayerTweaksData.instance(getContext()).isChatPlacedLeft()) {
+            gravity = Gravity.LEFT;
+        }
+
+        ((FrameLayout.LayoutParams) ((ViewGroup) getParent()).getLayoutParams()).gravity = gravity;
+    }
+}

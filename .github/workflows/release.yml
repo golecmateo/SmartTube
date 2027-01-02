@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g. latest or v33.08)'
+        description: 'Release tag (e.g. latest or v1.0.0)'
         required: true
         default: 'latest'
       changelog:
@@ -24,10 +24,8 @@ jobs:
     env:
       HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
     steps:
-      - name: Checkout repository with submodules
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Set up JDK 11
         uses: actions/setup-java@v4
@@ -39,8 +37,8 @@ jobs:
       - name: Decode signing keystore (optional secret)
         if: ${{ env.HAS_KEYSTORE == 'true' }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > smarttubetv/release.keystore
-          cat <<EOF > smarttubetv/keystore.properties
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/release.keystore
+          cat <<EOF > app/keystore.properties
           storeFile=release.keystore
           storePassword=${{ secrets.KEYSTORE_PASSWORD }}
           keyAlias=${{ secrets.KEY_ALIAS }}
@@ -50,24 +48,24 @@ jobs:
       - name: Run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest --parallel
+          ./gradlew :common:testStbetaDebugUnitTest :app:testStbetaDebugUnitTest --parallel
 
       - name: Assemble split APKs
         run: |
-          ./gradlew :smarttubetv:assembleStbetaRelease -x lintVitalStbetaRelease -x lintVitalAnalyzeStbetaRelease -x lintVitalReportStbetaRelease -x uploadCrashlyticsMappingFileStbetaRelease --parallel
+          ./gradlew :app:assembleStbetaRelease -x lintVitalStbetaRelease -x lintVitalAnalyzeStbetaRelease -x lintVitalReportStbetaRelease --parallel
 
       - name: Generate update manifest & SHA256SUMS.txt
         shell: pwsh
         run: |
           $tag = "${{ github.event.inputs.release_tag || github.ref_name }}"
           if ([string]::IsNullOrWhiteSpace($tag) -or $tag -eq "master") { $tag = "latest" }
-          $apkDir = "smarttubetv/build/outputs/apk/stbeta/release"
+          $apkDir = "app/build/outputs/apk/stbeta/release"
           Push-Location $apkDir
           & "$env:GITHUB_WORKSPACE/scripts/generate_update_manifest.ps1" `
             -Repo "${{ github.repository }}" `
             -ReleaseTag $tag `
             -Changelog @("${{ github.event.inputs.changelog || 'Automated GitHub Actions CI release' }}") `
-            -OutFile "imago.json"
+            -OutFile "magora.json"
           Get-ChildItem -Filter "*.apk" | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($_.Name)"
@@ -78,9 +76,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
-          name: "Release (${{ github.event.inputs.release_tag || github.ref_name }})"
+          name: "MAGORA (${{ github.event.inputs.release_tag || github.ref_name }})"
           generate_release_notes: true
           files: |
-            smarttubetv/build/outputs/apk/stbeta/release/*.apk
-            smarttubetv/build/outputs/apk/stbeta/release/imago.json
-            smarttubetv/build/outputs/apk/stbeta/release/SHA256SUMS.txt
+            app/build/outputs/apk/stbeta/release/*.apk
+            app/build/outputs/apk/stbeta/release/magora.json
+            app/build/outputs/apk/stbeta/release/SHA256SUMS.txt

@@ -1,25 +1,26 @@
-include ':smarttubetv', ':common', ':leanbackassistant', ':leanback-1.0.0', ':fragment-1.1.0', ':filepicker-lib'
+rootProject.name = 'MAGORA'
 
-def rootDir = settingsDir
+// Application shell
+include ':app'
+project(':app').projectDir = file('app')
 
-// git submodule
-gradle.ext.sharedModulesRoot = new File(rootDir, '../SharedModules').exists() ? new File(rootDir, '../SharedModules') : new File(rootDir, './SharedModules')
-apply from: new File(gradle.ext.sharedModulesRoot, 'core_settings.gradle')
+// Core modules
+include ':common', ':sharedutils', ':sharedtests', ':appupdatechecker2', ':j2v8', ':youtubeapi', ':mediaserviceinterfaces'
+project(':common').projectDir = file('core/common')
+project(':sharedutils').projectDir = file('core/network')
+project(':sharedtests').projectDir = file('core/sharedtests')
+project(':appupdatechecker2').projectDir = file('core/updater')
+project(':j2v8').projectDir = file('core/js-engine')
+project(':youtubeapi').projectDir = file('core/youtube')
+project(':mediaserviceinterfaces').projectDir = file('core/youtube-api')
 
-gradle.ext.sharedModulesConstants = new File(gradle.ext.sharedModulesRoot, 'constants.gradle')
+// TV compatibility libraries
+include ':leanback-1.0.0', ':fragment-1.1.0', ':leanbackassistant'
+project(':leanback-1.0.0').projectDir = file('tv-compat/leanback')
+project(':fragment-1.1.0').projectDir = file('tv-compat/fragment')
+project(':leanbackassistant').projectDir = file('tv-compat/leanbackassistant')
 
-// git submodule
-gradle.ext.mediaServiceCoreRoot = new File(rootDir, '../MediaServiceCore').exists() ? new File(rootDir, '../MediaServiceCore') : new File(rootDir, './MediaServiceCore')
-apply from: new File(gradle.ext.mediaServiceCoreRoot, 'core_settings.gradle')
-
-// git submodule
-gradle.ext.exoplayerRoot = new File(rootDir, './exoplayer-amzn-2.10.6')
+// Playback engine
+gradle.ext.exoplayerRoot = file('player')
 gradle.ext.exoplayerModulePrefix = 'exoplayer-'
-apply from: new File(gradle.ext.exoplayerRoot, 'core_settings.gradle')
-
-// git submodule
-// gradle.ext.exoplayerRoot = new File(rootDir, '../AmznExoPlayer2.10.6').exists() ? new File(rootDir, '../AmznExoPlayer2.10.6') : new File(rootDir, './AmznExoPlayer2.10.6')
-// gradle.ext.exoplayerModulePrefix = 'exoplayer-'
-// apply from: new File(gradle.ext.exoplayerRoot, 'core_settings.gradle')
-
-
+apply from: file('player/core_settings.gradle')
